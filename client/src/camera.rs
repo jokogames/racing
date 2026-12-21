@@ -31,21 +31,26 @@ use crate::track::{CurrentTrack, Roofs, SLAB, WALL_THICKNESS};
 use crate::weight::{FollowedPush, Oscillator, Push, Spring, sway};
 use crate::world;
 
-/// Distance behind the car and height, in meters.
-const DISTANCE: f32 = 8.5;
-const HEIGHT: f32 = 3.2;
+/// Distance behind the car and height, in meters: low and close, the car large in the lower half
+/// of the picture and the horizon near the middle (6.2 and 1.9 since v1.0.0-rc.73, the user's
+/// pick after a recording of Rocket Racing; 8.5 and 3.2 before).
+const DISTANCE: f32 = 6.2;
+const HEIGHT: f32 = 1.9;
 /// The camera aims this far ahead of the car, this high.
-const LOOK_AHEAD: f32 = 6.0;
-const LOOK_HEIGHT: f32 = 1.0;
+const LOOK_AHEAD: f32 = 12.0;
+const LOOK_HEIGHT: f32 = 1.5;
+/// How much of the road's banking the camera leans with, eased in at the heading's pace: the
+/// horizon tilts with a banked turn (since v1.0.0-rc.73).
+const BANK_SHARE: f32 = 0.7;
 /// How quickly the camera swings back behind the car when it turns, per second. The slight lag
 /// shows the car turning, instead of the whole world rotating around a fixed car. 7 since
 /// v1.0.0-rc14, back to 5 since v1.0.0-rc.24 with a heavier car: the camera swinging round more
 /// slowly makes the car's turn felt rather than the world's.
 const HEADING_FOLLOW: f32 = 5.0;
 /// The field of view widens with speed, up to `FOV_FAST` at `FOV_FULL_SPEED` m/s.
-const FOV_SLOW: f32 = 65.0 * PI / 180.0;
-const FOV_FAST: f32 = 74.0 * PI / 180.0;
-const FOV_FULL_SPEED: f32 = 64.0;
+const FOV_SLOW: f32 = 70.0 * PI / 180.0;
+const FOV_FAST: f32 = 82.0 * PI / 180.0;
+const FOV_FULL_SPEED: f32 = 150.0;
 /// A boost or the turbo punches the field of view open by up to this much more, the rush of it
 /// (since v1.0.0-rc.50, the user's word "des effets de caméra également, accélération, etc...
 /// avec du bloom"): a drift's boost about two thirds of it, the turbo all of it.
@@ -217,6 +222,8 @@ struct ChaseCamera {
     /// How steeply the road climbs along that heading, lagging the same way: the camera climbs
     /// and dives with the road rather than staying level behind the car.
     grade: Option<f32>,
+    /// How far the camera leans with the road's banking, in radians.
+    bank: f32,
     /// How far the car's weight has thrown the camera back and down, and how hard it shakes.
     lag: Oscillator,
     dip: Oscillator,
@@ -463,6 +470,10 @@ fn chase_car(
         None => target_grade,
     };
     chase.grade = Some(grade);
+    // Uphill to the right of the travel: the horizon leans that way, the camera's up to the left.
+    let right_2d = -Vec2::from_angle(heading).perp();
+    let target_bank = slope.dot(right_2d).atan() * BANK_SHARE;
+    chase.bank += (target_bank - chase.bank) * follow;
 
     let forward = along_the_road(heading, grade);
     // The car's weight: the camera hangs back as the car pulls away and closes in as it slows,
@@ -497,7 +508,7 @@ fn chase_car(
     let right = forward.cross(Vec3::Y).normalize_or_zero();
     let target_roll = lean(acceleration.dot(right), car.drift);
     chase.roll += (target_roll - chase.roll) * (1.0 - (-ROLL_FOLLOW * seconds).exp());
-    transform.rotate_local_z(chase.roll);
+    transform.rotate_local_z(chase.roll + chase.bank);
 
     fov(speed_share, chase.rush)
 }

@@ -1,22 +1,25 @@
-// Bunny Hop: the test hall's first circuit, two straights of 2 km and 80 m wide, to see what
+// Bunny Hop: the test hall's first circuit, two straights of 3.6 km and 144 m wide (2 km and 80 m
+// before v1.0.0-rc.73, whose car is 1.8 times faster, the whole circuit drawn 1.8 times larger), to see what
 // hopping down a road does to a car. The road is painted with its own distances: a tick every 10 m,
 // a line every 50, a number every 100.
 (
     name: "Bunny Hop",
     theme: Lab,
-    width: 80.0,
+    width: 144.0,
     segments: [
-        Straight(length: 1850.0),
-        Turn(angle: 180.0, radius: 110.0, transition: 60.0, banking: 12.0),
-        Straight(length: 2000.0),
-        Turn(angle: 180.0, radius: 110.0, transition: 60.0, banking: 12.0),
-        Straight(length: 150.0),
+        Straight(length: 3330.0),
+        Turn(angle: 180.0, radius: 198.0, transition: 108.0, banking: 12.0),
+        Straight(length: 3600.0),
+        Turn(angle: 180.0, radius: 198.0, transition: 108.0, banking: 12.0),
+        Straight(length: 270.0),
     ],
-    checkpoints: [950.0, 2350.0, 3350.0],
+    checkpoints: [1710.0, 4230.0, 6030.0],
     // Plates for the air dodge (since v1.0.0-rc.71, the user's word "Tu ajouteras des plaques
-    // parfois sur lesquels tu feras un air dodge"): one on the right wall of each straight.
+    // parfois sur lesquels tu feras un air dodge"); since v1.0.0-rc.73 the whole right wall of both
+    // straights, a wall to dodge onto wherever the car is near it, as in the user's recording of
+    // Rocket Racing; the left walls not, the bunny hop run's nose pointing left as it dodges.
     plates: [
-        (at: 1450.0, length: 300.0, side: Right, height: 10.0),
-        (at: 3600.0, length: 300.0, side: Right, height: 10.0),
+        (at: 720.0, length: 2520.0, side: Right, height: 10.0),
+        (at: 4410.0, length: 3060.0, side: Right, height: 10.0),
     ],
 )

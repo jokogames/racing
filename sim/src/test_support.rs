@@ -17,7 +17,8 @@ pub fn banked_oval(straight: f32, radius: f32, transition: f32, banking: f32) ->
 /// An oval 300 m wide with 4 km straights: a car can accelerate, drift and circle around the start
 /// line without ever meeting a wall.
 pub fn open_track() -> TrackDescription {
-    oval_of_width(300.0, 4000.0, 200.0, 0.0, 0.0)
+    // 1.8 times larger since v1.0.0-rc.73, with the car 1.8 times faster.
+    oval_of_width(540.0, 7200.0, 360.0, 0.0, 0.0)
 }
 
 fn oval_of_width(

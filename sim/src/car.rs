@@ -4624,8 +4624,11 @@ mod tests {
         // Held, the body opens wider than tapped since v1.0.0-rc.67 (`drift_button_angle` 1.6, the
         // user's word for the bunny hop): 49.6 degrees at 1 s rather than 31, the path a little
         // wider for it (82.5 before).
-        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 60.0, 3.0);
-        near("held, body at 1 s", drift(usize::MAX, 1.0).0, 49.6, 2.0);
+        // Since v1.0.0-rc.73 the car is 1.8 times faster, its curves 1.8 times wider, and the held
+        // body closer to its travel (`drift_button_angle` 1.25, from the user's recording of Rocket
+        // Racing, the body 30 to 40 degrees across): 36.6 degrees at 1 s, the path 63.0.
+        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 63.0, 3.0);
+        near("held, body at 1 s", drift(usize::MAX, 1.0).0, 36.6, 2.0);
         let held_for = |hold: usize| {
             let mut car = fast();
             let speed = car.velocity.length();
@@ -4703,8 +4706,9 @@ mod tests {
         near(
             "carried over, seconds",
             ticks_over as f32 * TICK_SECONDS,
-            // 1.13 since v1.0.0-rc.67, the held body having further to swing back (0.92 before).
-            1.13,
+            // 1.13 since v1.0.0-rc.67, the held body having further to swing back (0.92 before);
+            // 0.95 since v1.0.0-rc.73, held closer to its travel.
+            0.95,
             0.04,
         );
         let off = off.into_inner();

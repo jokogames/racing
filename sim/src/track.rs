@@ -247,8 +247,8 @@ impl Plate {
         if !(self.at.is_finite() && (0.0..length).contains(&self.at)) {
             return Err("the distance along the track must be between zero and its length");
         }
-        if !(self.length.is_finite() && (4.0..=600.0).contains(&self.length)) {
-            return Err("the length must be from 4 to 600 meters");
+        if !(self.length.is_finite() && (4.0..=5000.0).contains(&self.length)) {
+            return Err("the length must be from 4 to 5000 meters");
         }
         if !(self.height.is_finite() && (2.0..=30.0).contains(&self.height)) {
             return Err("the height must be from 2 to 30 meters");

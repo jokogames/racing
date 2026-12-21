@@ -339,7 +339,7 @@ const HOP_SIDE: f32 = -1.0;
 /// How far across the road, in meters, the hop pilot first moves the car, gripping with the stick
 /// at [`HOP_ASIDE_STEER`], to the side the drift is thrown to: turning away and drifting back then
 /// carry it about as far across the other way.
-pub const HOP_ASIDE: f32 = 14.0;
+pub const HOP_ASIDE: f32 = 25.0;
 pub const HOP_ASIDE_STEER: f32 = 0.3;
 /// The most the travel turns from the road's direction, in degrees, moving across.
 pub const HOP_ASIDE_ANGLE: f32 = 8.0;
@@ -358,7 +358,7 @@ pub const HOP_ANGLE_STEER: f32 = 0.75;
 pub const HOP_AIM_PER_METER: f32 = 0.1;
 pub const HOP_AIM: f32 = 3.0;
 /// The fastest a car starts a chain, in m/s: faster, turning away carries it too far across.
-pub const HOP_LINE_UP_SPEED: f32 = 95.0;
+pub const HOP_LINE_UP_SPEED: f32 = 171.0;
 
 /// Where a [`BunnyHop`] is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -513,17 +513,17 @@ impl BunnyHop {
 /// How much straight road the bunny hop run wants ahead to start hopping, and how much it stops
 /// with, in meters.
 pub const HOP_START: f32 = 900.0;
-pub const HOP_STOP: f32 = 150.0;
+pub const HOP_STOP: f32 = 270.0;
 /// The hops stop this far from a wall, in meters, should the line they hold drift toward it.
 const HOP_WALL_MARGIN: f32 = 10.0;
 /// How far from the middle the slalom that fills the turbo swings, in meters, and how far the
 /// stick is turned for it.
-const SLALOM_WIDTH: f32 = 10.0;
+const SLALOM_WIDTH: f32 = 18.0;
 const SLALOM_STEER: f32 = 0.6;
 /// The slalom starts only this fast, in m/s, and with the car pointing down the road within this
 /// many degrees: slower, the drift button only brakes; turned further, the autopilot brings it
 /// back first.
-const SLALOM_SPEED: f32 = 60.0;
+const SLALOM_SPEED: f32 = 108.0;
 /// How much more straight than [`HOP_START`] the slalom leaves itself, in meters: past it the car
 /// lines up and hops without a turbo (900 since v1.0.0-rc.71, 500 before).
 const SLALOM_ROOM: f32 = 900.0;
@@ -578,11 +578,24 @@ pub enum PlateStage {
 /// from its wall it lines the car up, in meters, and how far along the plate it jumps.
 pub const PLATE_AHEAD: f32 = 220.0;
 /// How fast the car is going when the first chain starts off the grid, in m/s.
-pub const HOP_FROM_GRID: f32 = 40.0;
+pub const HOP_FROM_GRID: f32 = 72.0;
 pub const PLATE_LINE: f32 = 16.0;
 pub const PLATE_JUMP: f32 = 15.0;
 /// How long the car stays pressed on the plate before it jumps off, in seconds.
 pub const PLATE_HANG: f32 = 0.7;
+/// The stretch of a longer plate the run dodges onto: its last this many meters, so a wall
+/// plated down a whole straight leaves the hops before it (since v1.0.0-rc.73).
+pub const PLATE_TARGET: f32 = 500.0;
+
+/// The part of plate the run dodges onto (see [PLATE_TARGET]).
+fn aimed(plate: &super::track::Plate) -> super::track::Plate {
+    let skipped = (plate.length - PLATE_TARGET).max(0.0);
+    super::track::Plate {
+        at: plate.at + skipped,
+        length: plate.length - skipped,
+        ..*plate
+    }
+}
 
 /// A lap of the autopilot that bunny hops down every straight it can (`--bunny-hop`): it fills a
 /// charge of turbo in a slalom of drifts, lines up on a straight, then hops with [`BunnyHop`],
@@ -684,9 +697,10 @@ impl BunnyHopRun {
 
     /// The plate move, or `None` once it is over and the run goes on.
     fn plate_input(&mut self, car: &Car, track: &Track) -> Option<CarInput> {
-        let plate = *track
+        let plate = track
             .plates()
             .iter()
+            .map(aimed)
             .find(|plate| Some(plate.at) == self.plate_at)?;
         let projection = track.project_near(car.position, car.road);
         let along = (projection.distance - plate.at).rem_euclid(track.length());
@@ -743,10 +757,11 @@ impl BunnyHopRun {
 }
 
 /// The plate whose start lies within [`PLATE_AHEAD`] ahead of `distance` along the lap, if any.
-fn plate_ahead(track: &Track, distance: f32) -> Option<&super::track::Plate> {
+fn plate_ahead(track: &Track, distance: f32) -> Option<super::track::Plate> {
     track
         .plates()
         .iter()
+        .map(aimed)
         .find(|plate| (plate.at - distance).rem_euclid(track.length()) < PLATE_AHEAD)
 }
 

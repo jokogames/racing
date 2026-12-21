@@ -14,9 +14,9 @@
     // round slower, drift_swing_rate 110 and drift_kick_swing 140, 125 and 170 before; a smaller
     // drift_angle kept the autopilot's drift from ever paying) and "les voitures doivent paraître plus lourdes"
     // (yaw_acceleration 480 before).
-    top_speed: 86.4,
-    acceleration: 34.6,
-    coasting: 3.0,
+    top_speed: 155.5,
+    acceleration: 62.3,
+    coasting: 5.4,
     // Per second: how quickly speed above top_speed fades, as a share of the excess. At 0.5 a dive
     // carries the car past top speed and a boost lingers; at 4 the excess is gone in about a
     // second; 0 keeps it for good.
@@ -29,7 +29,7 @@
     // v1.0.0-rc.48, grown with the top speed so the gripping car turns at the same rate, while the
     // drift's radius stayed: a fast car must drift through the tight stuff.
     turn_radius_slow: 6.0,
-    turn_radius_fast: 42.0,
+    turn_radius_fast: 75.6,
     // The car always steers at least as if it went this fast (m/s), so it can turn away from a wall
     // it is stuck against.
     min_steering_speed: 4.0,
@@ -137,7 +137,7 @@
     // boost or the turbo, the curve opens with the speed, so a slide never turns faster than it
     // does at top speed. 80 since v1.0.0-rc.69 (64), the user's word after trying the hops: "On va
     // encore trop / trop vite, dans la direction ou on drift".
-    drift_radius_tight: 80.0,
+    drift_radius_tight: 144.0,
     // Holding the drift button multiplies the drift radius by this: it tightens the turn beyond
     // what the stick alone gives. Held with the stick well against the drift, it carries the drift
     // over to the other side, charge and all, through an S.
@@ -170,7 +170,7 @@
     // 1.6 since v1.0.0-rc.67, the user's word on the bunny hop: "mettre l'angle de 20 à 45 degré",
     // their pick of a held drift opening wider, "qu'on affinera": 38 / 1.35 * 1.6, 45 degrees
     // across at top speed held, 28 tapped.
-    drift_button_angle: 1.6,
+    drift_button_angle: 1.25,
     // Seconds a press of the drift button is remembered: pressed a moment before the stick is
     // turned, or before the car is fast enough, it still starts the drift. 0.15 until v0.1.34.
     drift_press_buffer: 0.25,
@@ -190,8 +190,8 @@
     // in full up to top_speed and fading out above it. After it, the car keeps its momentum: the
     // speed above top_speed fades at overspeed_drag.
     // 75 until v1.0.0-rc.47, then with the top speed; 110.7 until v1.0.0-rc.64.
-    boost_top_speed: 116.0,
-    boost_acceleration: 87.8,
+    boost_top_speed: 208.8,
+    boost_acceleration: 158.0,
     // Boost for a perfect start (s), pressing the accelerator right at the start. Grades from S to
     // E give from all of it to none.
     start_boost: 1.5,
@@ -206,8 +206,8 @@
     // does.
     turbo_seconds: 2.0,
     // 87 until v1.0.0-rc.47, 96 since, with the top speed.
-    turbo_top_speed: 129.6,
-    turbo_acceleration: 108.0,
+    turbo_top_speed: 233.3,
+    turbo_acceleration: 194.4,
 
     // The jump, as in Rocket Racing (docs/simulation.md#the-jump, #hop-then-thrust). A press of
     // the jump lifts the car off the road at jump_speed (m/s); air_gravity (m/s²) brings it back,
@@ -246,9 +246,9 @@
     // a wall within dash_reach (m) is dashed to: the car lands on it without the cost of a hit and
     // stays pressed flat against it, drawn with its wheels on it, for dash_press (s); a wall farther
     // off makes it a barrel roll toward it that moves the car over for dash_nudge (s).
-    dash_speed: 40.0,
+    dash_speed: 72.0,
     dash_time: 0.5,
-    dash_reach: 16.0,
+    dash_reach: 28.8,
     dash_press: 0.6,
     dash_nudge: 0.04,
     dash_wait: 0.8,
@@ -277,8 +277,8 @@
     // its travel by dodge_speed (m/s), fading to nothing at dodge_top_speed (m/s, 150 = 540 km/h).
     // Since v1.0.0-rc.68, the user's word "le tonneau est ce qui donne une grosse impulsion dans la
     // trajectoire de la voiture": along the travel rather than the body, and 20 rather than 14.
-    dodge_speed: 20.0,
-    dodge_top_speed: 150.0,
+    dodge_speed: 36.0,
+    dodge_top_speed: 270.0,
     // Landing flat, the road takes this share of what the car has beyond top_speed; landing on one
     // wheel it takes nothing, then nor for wheel_time (s): jump again before they run out, since
     // v1.0.0-rc.69 the car then coming down flat ("Rater le bhop / une partie du bhop doit être plus
