@@ -476,6 +476,145 @@ mod tests {
         assert!((undodged - tuning.top_speed).abs() < 1.0, "{undodged}");
     }
 
+    /// The whole `--bunny-hop` run (`autopilot::BunnyHopRun`) from the grid, as the client drives
+    /// it: a charge of turbo filled in a slalom of drifts, then down a straight the turbo and a
+    /// chain of at least five hops, every one on one wheel (or every one flat), off the walls.
+    /// Asked every tick, and every third tick as a client running at 20 frames a second asks it,
+    /// its last answer held in between.
+    #[test]
+    fn the_bunny_hop_run_fills_a_turbo_then_hops_down_a_straight() {
+        use racing_sim::TICK_SECONDS;
+        use racing_sim::autopilot::{self, BunnyHopRun, HopPhase, Style};
+        use racing_sim::car::Car;
+
+        let tracks = load_tracks(&data_dir()).unwrap();
+        let track = &tracks["bunny"].track;
+        let tuning = load_car_tuning(&data_dir().join(CAR_TUNING_FILE), &tracks).unwrap();
+        for (flat, frame) in [(false, 1), (true, 1), (false, 3), (true, 3)] {
+            let mut car = Car::on_grid(track, 0);
+            let mut input = racing_sim::car::CarInput::default();
+            let mut run = BunnyHopRun::new(flat);
+            // Hops, on one wheel, wall ticks, of each chain; ticks against a wall driving.
+            let mut chains: Vec<(usize, usize, usize)> = Vec::new();
+            let (mut driving_walls, mut was_airborne) = (0, false);
+            for tick in 0..(150.0 / TICK_SECONDS) as usize {
+                let before = run.phase;
+                if tick % frame == 0 {
+                    input = run.input(
+                        &car,
+                        track,
+                        autopilot::drive_in_style(Style::Drift, &car, track),
+                    );
+                }
+                if run.phase == HopPhase::Hopping && before != HopPhase::Hopping {
+                    println!(
+                        "{:.1} s: hopping from {:.1} m/s",
+                        tick as f32 * TICK_SECONDS,
+                        car.velocity.length()
+                    );
+                    chains.push((0, 0, 0));
+                }
+                car.step(input, &tuning, track);
+                let projection = track.project_near(car.position, car.road);
+                let limit = track.half_width_at(projection.distance) - tuning.collision_radius;
+                let wall = projection.lateral.abs() >= limit - 1e-3;
+                if run.phase == HopPhase::Hopping {
+                    let chain = chains.last_mut().unwrap();
+                    if was_airborne && !car.is_airborne() {
+                        chain.0 += 1;
+                        chain.1 += usize::from(car.wheel > 0.0);
+                    }
+                    chain.2 += usize::from(wall);
+                } else {
+                    driving_walls += usize::from(wall);
+                }
+                was_airborne = car.is_airborne();
+            }
+            println!(
+                "flat {flat}, every {frame} ticks: chains {chains:?}, {driving_walls} wall ticks driving, {} falls",
+                car.respawns
+            );
+            assert!(!chains.is_empty(), "never hopped");
+            for &(hops, on_wheel, walls) in &chains {
+                assert!(hops >= 5, "{chains:?}");
+                assert_eq!(on_wheel, if flat { 0 } else { hops }, "{chains:?}");
+                assert_eq!(walls, 0, "{chains:?}");
+            }
+            assert_eq!(car.respawns, 0);
+        }
+    }
+
+    /// The bunny hop pilot (`autopilot::BunnyHop`, since v1.0.0-rc.65) after a turbo down the
+    /// straight: at least five hops in a row, every one landed on one wheel, none touching a wall
+    /// and none losing speed as it lands; the same moves landed flat lose some at every landing
+    /// once the turbo is spent, and end slower.
+    #[test]
+    fn the_bunny_hop_pilot_chains_hops_on_one_wheel_after_a_turbo() {
+        use racing_sim::TICK_SECONDS;
+        use racing_sim::autopilot::BunnyHop;
+        use racing_sim::car::{Car, CarInput};
+
+        let tracks = load_tracks(&data_dir()).unwrap();
+        let track = &tracks["bunny"].track;
+        let tuning = load_car_tuning(&data_dir().join(CAR_TUNING_FILE), &tracks).unwrap();
+        let run = |flat: bool| {
+            let mut car = Car::on_grid(track, 0);
+            let start = track.point_at(50.0);
+            car.position = start.position;
+            car.velocity = start.direction * tuning.top_speed;
+            car.heading = start.direction.to_angle();
+            car.turbo = 1.0;
+            let pilot = BunnyHop::new(flat);
+            let (mut hops, mut on_wheel, mut wall_ticks, mut worst_landing) = (0, 0, 0, 0.0f32);
+            let mut was_airborne = false;
+            for tick in 0..(8.0 / TICK_SECONDS) as usize {
+                // The turbo first, then the hops.
+                let input = if tick < 2 {
+                    CarInput::new(true, 0.0).with_turbo(tick == 0)
+                } else {
+                    pilot.input(&car)
+                };
+                let before = car.velocity.length();
+                car.step(input, &tuning, track);
+                assert_eq!(car.respawns, 0);
+                if was_airborne && !car.is_airborne() {
+                    hops += 1;
+                    on_wheel += usize::from(car.wheel > 0.0);
+                    worst_landing = worst_landing.min(car.velocity.length() - before);
+                }
+                was_airborne = car.is_airborne();
+                let projection = track.project_near(car.position, car.road);
+                let limit = track.half_width_at(projection.distance) - tuning.collision_radius;
+                wall_ticks += usize::from(projection.lateral.abs() >= limit - 1e-3);
+            }
+            (
+                car.velocity.length(),
+                hops,
+                on_wheel,
+                wall_ticks,
+                worst_landing,
+            )
+        };
+        let (speed, hops, on_wheel, walls, worst) = run(false);
+        let (flat, flat_hops, flat_on_wheel, flat_walls, flat_worst) = run(true);
+        println!(
+            "one wheel: {speed:.1} m/s, {on_wheel} of {hops} on one wheel, {walls} wall ticks, worst landing {worst:+.2} m/s"
+        );
+        println!(
+            "flat: {flat:.1} m/s, {flat_on_wheel} of {flat_hops} on one wheel, {flat_walls} wall ticks, worst landing {flat_worst:+.2} m/s"
+        );
+        assert!(hops >= 5, "{hops} hops");
+        assert_eq!(on_wheel, hops, "{on_wheel} of {hops} on one wheel");
+        assert_eq!(walls, 0);
+        assert!(worst >= -0.05, "a landing lost {worst} m/s");
+        assert!(flat_hops >= 5 && flat_on_wheel == 0 && flat_walls == 0);
+        assert!(
+            flat_worst < -1.0,
+            "flat landings lost only {flat_worst} m/s"
+        );
+        assert!(speed > flat + 10.0, "{speed} against {flat} landed flat");
+    }
+
     /// Every shipped track loads, and the autopilot laps it with the shipped car: drifting without
     /// touching a wall and faster than gripping, and cleanly in some style when a few ticks late, gripping without a fall. A
     /// track or tuning edit that makes a circuit undrivable, or drifting pointless, fails here.

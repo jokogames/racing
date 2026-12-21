@@ -102,13 +102,15 @@ fn send_input(
     touch: Res<TouchControls>,
     preferences: Res<StoredPreferences>,
     time: Res<Time>,
-    mut digital: Local<DigitalSteering>,
+    // Two locals in one: a system takes at most sixteen parameters.
+    mut local: Local<(DigitalSteering, autopilot::BunnyHopRun)>,
     network: Res<Network>,
     mut last_sent: ResMut<LastSent>,
     mut latency: ResMut<Latency>,
     mut prediction: ResMut<Prediction>,
     held: Res<HeldActions>,
 ) {
+    let (digital, hop) = &mut *local;
     let input = if leave_dialog.open || view.own_car.is_none() {
         // Asking whether to leave, or spectating: the car lets go.
         CarInput::default()
@@ -142,15 +144,32 @@ fn send_input(
                         let right = time.elapsed_secs() % 3.0 < 1.5;
                         CarInput::new(true, if right { 0.6 } else { -0.6 }).with_drift(true)
                     }
-                    // `--bunny-hop`, as the server's `bunny_hops_on_one_wheel_gather_speed` does.
-                    _ if script.bunny_hop && car.is_airborne() => CarInput::new(true, 0.9)
-                        .with_drift(true)
-                        .with_air_roll(true, 0.3)
-                        .with_dash(!car.dodged && car.airtime > 0.03),
-                    _ if script.bunny_hop && (car.wheel > 0.0 || !car.is_drifting()) => {
-                        CarInput::new(true, 0.0)
-                            .with_drift(car.wheel > 0.0)
-                            .with_jump(!car.jump_button)
+                    // `--bunny-hop`: a turbo filled, fired down a straight, then hops to its end,
+                    // as the server's `the_bunny_hop_run_fills_a_turbo_then_hops_down_a_straight`.
+                    _ if script.bunny_hop => {
+                        hop.pilot.flat = script.bunny_hop_flat;
+                        let (phase, landings) = (hop.phase, hop.landings);
+                        let input = hop.input(&car, &track.0, input);
+                        if hop.phase != phase || hop.landings != landings {
+                            info!(
+                                phase = ?hop.phase,
+                                landings = hop.landings,
+                                on_wheel = hop.on_wheel,
+                                speed = car.velocity.length(),
+                                wheel = car.wheel,
+                                tilt = car.tilt.to_degrees(),
+                                airtime = car.airtime,
+                                lateral = track.0.project_near(car.position, car.road).lateral,
+                                distance = track.0.project_near(car.position, car.road).distance,
+                                straight = autopilot::BunnyHop::straight_ahead(
+                                    &car,
+                                    &track.0,
+                                    autopilot::HOP_STOP
+                                ),
+                                "bunny hop"
+                            );
+                        }
+                        input
                     }
                     Some(side) if (time.elapsed_secs() + every / 2.0) % every < 0.1 => {
                         CarInput::new(input.accelerate, side)
@@ -170,7 +189,7 @@ fn send_input(
             &gamepads,
             &keyboard,
             &touch,
-            &mut digital,
+            digital,
             time.delta_secs(),
         )
         .with_reset(held.reset)

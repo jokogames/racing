@@ -13,6 +13,8 @@ use std::f32::consts::TAU;
 
 use std::collections::VecDeque;
 
+use glam::Vec2;
+
 use super::car::{Car, CarInput, CarTuning};
 use super::race::Progress;
 use super::track::Track;
@@ -308,6 +310,193 @@ fn turn_ahead(car: &Car, track: &Track) -> f32 {
     let now = track.point_at(here).direction;
     let ahead = track.point_at(here + DRIFT_LOOK_AHEAD).direction;
     now.angle_to(ahead)
+}
+
+/// Seconds after leaving the road the bunny hop pilot dodges: almost at once, so the barrel roll
+/// has the whole flight to go round.
+pub const HOP_DODGE: f32 = 0.05;
+/// Seconds after leaving the road between which it holds the thrust: a short burst once the roll
+/// is nearly round, lighting the thruster at once (no jump held with it) to stretch the flight
+/// enough for the roll to finish before the road.
+pub const HOP_THRUST: (f32, f32) = (0.28, 0.38);
+/// How far right the stick tilts the car with the Air Roll, to land on its right side.
+pub const HOP_TILT: f32 = 0.9;
+/// The tilt, in degrees, at which it lets the stick go: well inside what lands on one wheel.
+pub const HOP_TILTED: f32 = 25.0;
+
+/// A pilot chaining bunny hops down a straight (since v1.0.0-rc.65, the user's sequence): jump,
+/// dodge [`HOP_DODGE`] after it, the barrel roll of `roll_time`, a short burst of thrust
+/// ([`HOP_THRUST`]), the car tilted to its right with the Air Roll to land on its right wheels,
+/// and the jump pressed again on the very tick it touches the road. The drift button is held in
+/// the air and on the one wheel, so the car keeps its line and the stick only tilts it. `flat`
+/// makes the same moves without the tilt, landing on its four wheels: what the hop costs then.
+/// It knows nothing of the road: whoever drives it starts it on a straight, pointing down it. It
+/// reads only the car, its time in the air included, so a client asking it every frame rather
+/// than every tick presses the same.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BunnyHop {
+    pub flat: bool,
+}
+
+impl BunnyHop {
+    pub fn new(flat: bool) -> Self {
+        Self { flat }
+    }
+
+    /// What to press for the car as it is.
+    pub fn input(&self, car: &Car) -> CarInput {
+        if car.is_airborne() {
+            let flown = car.airtime;
+            // The stick to the right only until the car is tilted, which it then keeps: back at
+            // rest before the road, so a press arriving late on it starts no drift there.
+            let tilting = !self.flat && car.tilt.to_degrees() < HOP_TILTED;
+            let steer = if tilting { HOP_TILT } else { 0.0 };
+            CarInput::new(true, steer)
+                .with_drift(true)
+                .with_air_roll(tilting, 0.3)
+                .with_dash(flown >= HOP_DODGE && !car.dodged)
+                .with_thrust((HOP_THRUST.0..HOP_THRUST.1).contains(&flown))
+        } else {
+            CarInput::new(true, 0.0)
+                .with_drift(car.wheel > 0.0)
+                .with_jump(!car.jump_button)
+        }
+    }
+
+    /// Whether the road runs straight for `meters` ahead of the car, within a degree.
+    pub fn straight_ahead(car: &Car, track: &Track, meters: f32) -> bool {
+        let here = track.project_near(car.position, car.road).distance;
+        let now = track.point_at(here).direction;
+        (1..=(meters / 25.0).ceil() as usize).all(|step| {
+            let ahead = track.point_at(here + step as f32 * 25.0).direction;
+            now.angle_to(ahead).abs() < 1f32.to_radians()
+        })
+    }
+
+    /// Whether the car is ready to start hopping: on a straight of `meters`, near the middle of the
+    /// road, travelling and pointing along it within a few tenths of a degree, so the line it holds
+    /// in the air keeps it off the walls to the end of the straight.
+    pub fn lined_up(car: &Car, track: &Track, meters: f32) -> bool {
+        let projection = track.project_near(car.position, car.road);
+        let along = track.point_at(projection.distance).direction;
+        let off = |direction: Vec2| along.angle_to(direction).abs();
+        Self::straight_ahead(car, track, meters)
+            && !car.is_drifting()
+            && !car.is_airborne()
+            && projection.lateral.abs() < track.half_width_at(projection.distance) * 0.4
+            && car.velocity.length() > 1.0
+            && off(car.velocity) < 0.4f32.to_radians()
+            && off(Vec2::from_angle(car.heading)) < 0.4f32.to_radians()
+    }
+}
+
+/// How much straight road the bunny hop run wants ahead to start hopping, and how much it stops
+/// with, in meters.
+pub const HOP_START: f32 = 900.0;
+pub const HOP_STOP: f32 = 150.0;
+/// The hops stop this far from a wall, in meters, should the line they hold drift toward it.
+const HOP_WALL_MARGIN: f32 = 10.0;
+/// How far from the middle the slalom that fills the turbo swings, in meters, and how far the
+/// stick is turned for it.
+const SLALOM_WIDTH: f32 = 10.0;
+const SLALOM_STEER: f32 = 0.6;
+/// The slalom starts only this fast, in m/s, and with the car pointing down the road within this
+/// many degrees: slower, the drift button only brakes; turned further, the autopilot brings it
+/// back first.
+const SLALOM_SPEED: f32 = 60.0;
+const SLALOM_ANGLE: f32 = 30.0;
+
+/// How far the car points from the road's direction, in radians, positive to the left.
+fn heading_off_road(car: &Car, track: &Track) -> f32 {
+    let along = track
+        .point_at(track.project_near(car.position, car.road).distance)
+        .direction;
+    along.angle_to(Vec2::from_angle(car.heading))
+}
+
+/// Where a [`BunnyHopRun`] is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HopPhase {
+    /// The autopilot, firing no turbo of its own; early down a straight with no charge of turbo,
+    /// a slalom of drifts across the middle to fill one.
+    #[default]
+    Driving,
+    /// Lined up on a straight with a charge: the turbo, pressed until it fires.
+    Turbo,
+    /// The hops of [`BunnyHop`], to the straight's end.
+    Hopping,
+}
+
+/// A lap of the autopilot that bunny hops down every straight it can (`--bunny-hop`): it fills a
+/// charge of turbo in a slalom of drifts, lines up on a straight, fires it, then hops with
+/// [`BunnyHop`] until the straight runs out.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BunnyHopRun {
+    pub pilot: BunnyHop,
+    pub phase: HopPhase,
+    /// The side the slalom drifts to: 1 right, -1 left.
+    side: f32,
+    /// Landings while hopping, and how many of them on one wheel, for whoever watches it.
+    pub landings: u32,
+    pub on_wheel: u32,
+    was_airborne: bool,
+}
+
+impl BunnyHopRun {
+    pub fn new(flat: bool) -> Self {
+        Self {
+            pilot: BunnyHop::new(flat),
+            phase: HopPhase::Driving,
+            side: 1.0,
+            landings: 0,
+            on_wheel: 0,
+            was_airborne: false,
+        }
+    }
+
+    /// What to press, given what the autopilot would.
+    pub fn input(&mut self, car: &Car, track: &Track, autopilot: CarInput) -> CarInput {
+        let straight = BunnyHop::straight_ahead(car, track, HOP_STOP);
+        let projection = track.project_near(car.position, car.road);
+        let near_a_wall =
+            projection.lateral.abs() > track.half_width_at(projection.distance) - HOP_WALL_MARGIN;
+        if !straight || near_a_wall {
+            self.phase = HopPhase::Driving;
+        } else if self.phase == HopPhase::Driving
+            && car.turbo >= 1.0
+            && BunnyHop::lined_up(car, track, HOP_START)
+        {
+            self.phase = HopPhase::Turbo;
+        }
+        if self.phase == HopPhase::Turbo && car.turbo_boost > 0.0 {
+            self.phase = HopPhase::Hopping;
+        }
+        if self.phase == HopPhase::Hopping && self.was_airborne && !car.is_airborne() {
+            self.landings += 1;
+            self.on_wheel += u32::from(car.wheel > 0.0);
+        }
+        self.was_airborne = car.is_airborne();
+        match self.phase {
+            // Leaving room down the straight to come back to the middle and hop.
+            HopPhase::Driving
+                if car.turbo < 1.0
+                    && car.velocity.length() > SLALOM_SPEED
+                    && heading_off_road(car, track).abs() < SLALOM_ANGLE.to_radians()
+                    && BunnyHop::straight_ahead(car, track, HOP_START + 500.0) =>
+            {
+                // Lateral is positive to the left and the stick to the right: drifting right
+                // until well right of the middle, then left until well left of it.
+                let lateral = track.project_near(car.position, car.road).lateral;
+                if self.side * lateral < -SLALOM_WIDTH {
+                    self.side = -self.side;
+                }
+                CarInput::new(true, self.side * SLALOM_STEER).with_drift(true)
+            }
+            HopPhase::Driving => autopilot.with_turbo(false),
+            HopPhase::Turbo => CarInput::new(true, 0.0).with_turbo(true),
+            HopPhase::Hopping => self.pilot.input(car),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

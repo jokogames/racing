@@ -86,6 +86,8 @@ pub struct Script {
     pub dash: Option<f32>,
     /// With an autopilot, chain bunny hops: jump, dodge, land on the front right wheel, jump again.
     pub bunny_hop: bool,
+    /// With `bunny_hop`, the same moves landed flat on the four wheels, for comparison.
+    pub bunny_hop_flat: bool,
     /// With an autopilot, drift one way then the other on the button, taking the boost between.
     pub weave: bool,
     /// The right stick held to a side, from -1 to 1, to look at the orbiting camera.
@@ -479,6 +481,10 @@ pub fn read() -> Settings {
         #[arg(long)]
         bunny_hop: bool,
 
+        /// With --bunny-hop, make the same moves but land flat on the four wheels, for comparison.
+        #[arg(long, requires = "bunny_hop")]
+        bunny_hop_flat: bool,
+
         /// With an autopilot, drift one way then the other down the straight, for the gauges.
         #[arg(long)]
         weave: bool,
@@ -563,6 +569,7 @@ pub fn read() -> Settings {
             jump: args.jump,
             dash: args.dash,
             bunny_hop: args.bunny_hop,
+            bunny_hop_flat: args.bunny_hop_flat,
             weave: args.weave,
             orbit: args.orbit,
             rounds: args.rounds,
@@ -656,6 +663,7 @@ pub fn read() -> Settings {
             jump: get("jump").and_then(|value| value.parse().ok()),
             dash: get("dash").and_then(|value| value.parse().ok()),
             bunny_hop: has("bunny_hop"),
+            bunny_hop_flat: has("bunny_hop_flat"),
             weave: has("weave"),
             orbit: get("orbit").and_then(|value| value.parse().ok()),
             rounds: 0,
