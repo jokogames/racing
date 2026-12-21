@@ -428,6 +428,18 @@ struct Member {
     /// How many times they honked, which the snapshots carry, and the tick of the last honk.
     honks: u8,
     honked_at: Option<u32>,
+    /// A bot's bunny hop run, when the server's bots hop ([HOPPING_BOTS]).
+    hop: autopilot::BunnyHopRun,
+}
+
+/// The environment variable that makes every bot race the client's `--bunny-hop` run rather
+/// than the drifting autopilot, for films with many cars hopping (since v1.0.0-rc.72): set to
+/// anything, on the server only.
+pub const HOPPING_BOTS: &str = "RACING_HOPPING_BOTS";
+
+fn hopping_bots() -> bool {
+    static HOPPING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HOPPING.get_or_init(|| std::env::var_os(HOPPING_BOTS).is_some())
 }
 
 /// An input waiting for the tick it takes effect on.
@@ -707,6 +719,7 @@ impl Lobby {
             snapshots,
             honks: 0,
             honked_at: None,
+            hop: autopilot::BunnyHopRun::new(false),
         });
         self.changed = true;
         Ok((car_id, receiver))
@@ -1167,7 +1180,16 @@ impl Lobby {
                 PlayerStatus::Racing => {
                     // A bot drives itself, each in its own manner.
                     if member.player.bot {
-                        member.input = self_driven(member.car_id, &member.car, track);
+                        let input = self_driven(member.car_id, &member.car, track);
+                        member.input = if !hopping_bots() {
+                            input
+                        } else if self.tick <= race.start_tick {
+                            // On the grid: a fresh run for the race to come.
+                            member.hop = autopilot::BunnyHopRun::new(false);
+                            input
+                        } else {
+                            member.hop.input(&member.car, track, input)
+                        };
                     }
                     if let Some(grade) = race::racing_tick(
                         &mut member.car,
