@@ -508,9 +508,11 @@ mod tests {
                 }
                 if run.phase == HopPhase::Hopping && before != HopPhase::Hopping {
                     println!(
-                        "{:.1} s: hopping from {:.1} m/s",
+                        "{:.1} s: hopping from {:.1} m/s at {:.0} m, {:.1} m across",
                         tick as f32 * TICK_SECONDS,
-                        car.velocity.length()
+                        car.velocity.length(),
+                        track.project_near(car.position, car.road).distance,
+                        track.project_near(car.position, car.road).lateral,
                     );
                     chains.push((0, 0, 0));
                 }
@@ -534,6 +536,10 @@ mod tests {
                 "flat {flat}, every {frame} ticks: chains {chains:?}, {driving_walls} wall ticks driving, {} falls",
                 car.respawns
             );
+            if run.phase == HopPhase::Hopping {
+                // Cut short by the end of the run.
+                chains.pop();
+            }
             assert!(!chains.is_empty(), "never hopped");
             for &(hops, on_wheel, walls) in &chains {
                 assert!(hops >= 5, "{chains:?}");
@@ -544,15 +550,20 @@ mod tests {
         }
     }
 
-    /// The bunny hop pilot (`autopilot::BunnyHop`, since v1.0.0-rc.65) after a turbo down the
-    /// straight: at least five hops in a row, every one landed on one wheel, none touching a wall
-    /// and none losing speed as it lands; the same moves landed flat lose some at every landing
-    /// once the turbo is spent, and end slower.
+    /// How far across its travel, in degrees, the body of a hopping car is at least as it lands.
+    const HOP_ACROSS: f32 = 8.0;
+
+    /// The bunny hop pilot (`autopilot::BunnyHop`, since v1.0.0-rc.65, angled since rc.66) down
+    /// the straight: turned away, then a drift thrown back the other way and held, the car angled
+    /// across its travel by at least [`HOP_ACROSS`], the turbo fired with the first jump, then at
+    /// least five hops in a row, every one landed on one wheel, none touching a wall and none
+    /// losing speed as it lands; the same moves landed flat lose some at every landing once the
+    /// turbo is spent, and end slower.
     #[test]
     fn the_bunny_hop_pilot_chains_hops_on_one_wheel_after_a_turbo() {
         use racing_sim::TICK_SECONDS;
         use racing_sim::autopilot::BunnyHop;
-        use racing_sim::car::{Car, CarInput};
+        use racing_sim::car::Car;
 
         let tracks = load_tracks(&data_dir()).unwrap();
         let track = &tracks["bunny"].track;
@@ -560,20 +571,22 @@ mod tests {
         let run = |flat: bool| {
             let mut car = Car::on_grid(track, 0);
             let start = track.point_at(50.0);
-            car.position = start.position;
+            // Left of the middle, as a lined up car may be: turned away to the right first.
+            car.position = start.position + start.direction.perp() * 15.0;
             car.velocity = start.direction * tuning.top_speed;
             car.heading = start.direction.to_angle();
             car.turbo = 1.0;
-            let pilot = BunnyHop::new(flat);
+            let mut pilot = BunnyHop::new(flat);
             let (mut hops, mut on_wheel, mut wall_ticks, mut worst_landing) = (0, 0, 0, 0.0f32);
+            // The least the body is across its travel as it lands, in degrees.
+            let mut angle = f32::MAX;
             let mut was_airborne = false;
-            for tick in 0..(8.0 / TICK_SECONDS) as usize {
-                // The turbo first, then the hops.
-                let input = if tick < 2 {
-                    CarInput::new(true, 0.0).with_turbo(tick == 0)
-                } else {
-                    pilot.input(&car)
-                };
+            for tick in 0..(9.0 / TICK_SECONDS) as usize {
+                // Angled, then the turbo fired with the first jump, then the hops.
+                if tick == 0 {
+                    pilot.start(&car, track, true);
+                }
+                let input = pilot.input(&car, track);
                 let before = car.velocity.length();
                 car.step(input, &tuning, track);
                 assert_eq!(car.respawns, 0);
@@ -581,6 +594,7 @@ mod tests {
                     hops += 1;
                     on_wheel += usize::from(car.wheel > 0.0);
                     worst_landing = worst_landing.min(car.velocity.length() - before);
+                    angle = angle.min(car.body.abs().to_degrees());
                 }
                 was_airborne = car.is_airborne();
                 let projection = track.project_near(car.position, car.road);
@@ -593,15 +607,21 @@ mod tests {
                 on_wheel,
                 wall_ticks,
                 worst_landing,
+                angle,
             )
         };
-        let (speed, hops, on_wheel, walls, worst) = run(false);
-        let (flat, flat_hops, flat_on_wheel, flat_walls, flat_worst) = run(true);
+        let (speed, hops, on_wheel, walls, worst, angle) = run(false);
+        let (flat, flat_hops, flat_on_wheel, flat_walls, flat_worst, flat_angle) = run(true);
         println!(
-            "one wheel: {speed:.1} m/s, {on_wheel} of {hops} on one wheel, {walls} wall ticks, worst landing {worst:+.2} m/s"
+            "one wheel: {speed:.1} m/s, {on_wheel} of {hops} on one wheel, {walls} wall ticks, worst landing {worst:+.2} m/s, body {angle:.1} degrees across at least"
         );
         println!(
-            "flat: {flat:.1} m/s, {flat_on_wheel} of {flat_hops} on one wheel, {flat_walls} wall ticks, worst landing {flat_worst:+.2} m/s"
+            "flat: {flat:.1} m/s, {flat_on_wheel} of {flat_hops} on one wheel, {flat_walls} wall ticks, worst landing {flat_worst:+.2} m/s, body {flat_angle:.1} degrees across at least"
+        );
+        // Hopped across its travel, as Rocket Racing hops, not straight.
+        assert!(
+            angle >= HOP_ACROSS && flat_angle >= HOP_ACROSS,
+            "{angle} {flat_angle}"
         );
         assert!(hops >= 5, "{hops} hops");
         assert_eq!(on_wheel, hops, "{on_wheel} of {hops} on one wheel");

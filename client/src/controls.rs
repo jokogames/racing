@@ -144,15 +144,21 @@ fn send_input(
                         let right = time.elapsed_secs() % 3.0 < 1.5;
                         CarInput::new(true, if right { 0.6 } else { -0.6 }).with_drift(true)
                     }
-                    // `--bunny-hop`: a turbo filled, fired down a straight, then hops to its end,
+                    // `--bunny-hop`: a turbo filled, the car angled by a drift held down a straight,
+                    // then hops to its end, the turbo fired with the first,
                     // as the server's `the_bunny_hop_run_fills_a_turbo_then_hops_down_a_straight`.
                     _ if script.bunny_hop => {
                         hop.pilot.flat = script.bunny_hop_flat;
-                        let (phase, landings) = (hop.phase, hop.landings);
+                        let (phase, stage, landings) = (hop.phase, hop.pilot.stage, hop.landings);
                         let input = hop.input(&car, &track.0, input);
-                        if hop.phase != phase || hop.landings != landings {
+                        if hop.phase != phase
+                            || hop.pilot.stage != stage
+                            || hop.landings != landings
+                        {
                             info!(
                                 phase = ?hop.phase,
+                                stage = ?hop.pilot.stage,
+                                body = car.body.to_degrees(),
                                 landings = hop.landings,
                                 on_wheel = hop.on_wheel,
                                 speed = car.velocity.length(),
