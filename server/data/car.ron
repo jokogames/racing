@@ -260,15 +260,18 @@
     air_roll_lift: 35.0,
     // Since v1.0.0-rc.64 the stick to a side in an Air Roll tilts the car, to air_roll_tilt degrees,
     // and pushed forward puts its nose down by air_roll_nose, so it can be landed on one wheel;
-    // it turns the car only finely (1 before).
-    air_roll_tilt: 35.0,
+    // it turns the car only finely (1 before). 50 since v1.0.0-rc.68 (35 before), the car standing
+    // clearly on its one wheel, at the user's word "de manière plus évident, sur la roue avant droite".
+    air_roll_tilt: 50.0,
     air_roll_nose: 18.0,
 
     // The dodge (since v1.0.0-rc.64, the user's word "Après le jump, on doit pouvoir air dodge et
     // ca nous fait faire un tonneau rapide dans la direction de la voiture"): the dash pressed in the
-    // air, once a flight, is a barrel roll of roll_time (0.6 before) that throws the car the way it
-    // points by dodge_speed (m/s), fading to nothing at dodge_top_speed (m/s, 150 = 540 km/h).
-    dodge_speed: 14.0,
+    // air, once a flight, is a barrel roll of roll_time (0.6 before) that throws the car on along
+    // its travel by dodge_speed (m/s), fading to nothing at dodge_top_speed (m/s, 150 = 540 km/h).
+    // Since v1.0.0-rc.68, the user's word "le tonneau est ce qui donne une grosse impulsion dans la
+    // trajectoire de la voiture": along the travel rather than the body, and 20 rather than 14.
+    dodge_speed: 20.0,
     dodge_top_speed: 150.0,
     // Landing flat, the road takes this share of what the car has beyond top_speed; landing on one
     // wheel it takes nothing, then nor for wheel_time (s): jump again before they run out.

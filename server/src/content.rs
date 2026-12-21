@@ -584,7 +584,7 @@ mod tests {
             for tick in 0..(9.0 / TICK_SECONDS) as usize {
                 // Angled, then the turbo fired with the first jump, then the hops.
                 if tick == 0 {
-                    pilot.start(&car, track, true);
+                    pilot.start(true);
                 }
                 let input = pilot.input(&car, track);
                 let before = car.velocity.length();

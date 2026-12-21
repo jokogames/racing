@@ -319,10 +319,18 @@ pub const HOP_DODGE: f32 = 0.05;
 /// is nearly round, lighting the thruster at once (no jump held with it) to stretch the flight
 /// enough for the roll to finish before the road.
 pub const HOP_THRUST: (f32, f32) = (0.28, 0.38);
-/// How far the stick tilts the car with the Air Roll, toward the drift's side, to land on it.
+/// How far the stick tilts the car to its right with the Air Roll, held through the whole flight,
+/// and how far it is pushed forward, the nose down: the car lands on its front right wheel.
 pub const HOP_TILT: f32 = 0.9;
-/// The tilt, in degrees, at which it lets the stick go: well inside what lands on one wheel.
-pub const HOP_TILTED: f32 = 25.0;
+pub const HOP_PITCH: f32 = 1.0;
+/// Landed on its wheel, the car rides it until wheel_time has only this left, in seconds, before
+/// it jumps again: long enough to be seen standing on it, never so long it runs out.
+pub const HOP_JUMP_WHEEL: f32 = 0.15;
+/// The side the drift is thrown to: left, so the car's nose points left of its travel, its right
+/// side leading, and the barrel roll and the tilt go right, the way it travels (since
+/// v1.0.0-rc.68, the user's word "on doit atterrir [...] sur la roue avant droite" and the roll
+/// having turned "dans le mauvais sens").
+const HOP_SIDE: f32 = -1.0;
 
 /// How far across the road, in meters, the hop pilot first moves the car, gripping with the stick
 /// at [`HOP_ASIDE_STEER`], to the side the drift is thrown to: turning away and drifting back then
@@ -339,15 +347,12 @@ pub const HOP_AWAY_STEER: f32 = 0.6;
 /// How far into the drift the stick is turned: part way, so the travel comes back round slowly
 /// enough for the body, swinging out at `drift_swing_rate`, to get far across it first.
 pub const HOP_ANGLE_STEER: f32 = 0.6;
-/// The travel's angle off the road, in degrees and still on the side it was turned away to, at
-/// which the drifting car jumps: the dodges bend the travel toward the nose a little each hop,
-/// across the road's direction and on past it, so the chain runs on down the middle.
-pub const HOP_AIM: f32 = 4.0;
-/// Landing flat, slower, every dodge bends the travel further: it jumps this much further away.
-pub const HOP_AIM_FLAT: f32 = 2.0;
-/// How much less it aims away, in degrees, for every meter the car already is across the road on
-/// the side it was turned away to.
-pub const HOP_AIM_PER_METER: f32 = 0.05;
+/// The travel's angle off the road, in degrees, at which the drifting car jumps, for every meter
+/// it is across the road: on the side it was turned away to, it jumps once the travel points that
+/// much back toward the middle, which the line held through the hops then keeps; at most
+/// [`HOP_AIM`].
+pub const HOP_AIM_PER_METER: f32 = 0.1;
+pub const HOP_AIM: f32 = 3.0;
 /// The fastest a car starts a chain, in m/s: faster, turning away carries it too far across.
 pub const HOP_LINE_UP_SPEED: f32 = 95.0;
 
@@ -373,9 +378,9 @@ pub enum HopStage {
 /// ([`HOP_AWAY`]), then thrown into a drift back the other way,
 /// the drift button held from then on, so the body swings out across the travel and stays there;
 /// once the travel points nearly down the road again ([`HOP_AIM`]), the jump, the dodge
-/// [`HOP_DODGE`] after it (the barrel roll, which pushes the car the way its body points), a short
-/// burst of thrust ([`HOP_THRUST`]), the car tilted with the Air Roll toward the drift's side to
-/// land on those wheels, and the jump pressed again on the very tick it touches the road. Held
+/// [`HOP_DODGE`] after it (the barrel roll, which throws the car on along its travel), a short
+/// burst of thrust ([`HOP_THRUST`]), the car tilted with the Air Roll to land on its front right
+/// wheel, and the jump pressed again on the very tick it touches the road. Held
 /// in the air and on the one wheel, the drift button keeps the car's line and its angle, the
 /// stick only tilting it. `flat` makes the same moves without the tilt, landing on its four
 /// wheels: what the hop costs then. Whoever drives it starts it ([`BunnyHop::start`]) on a
@@ -396,19 +401,16 @@ impl BunnyHop {
         Self {
             flat,
             stage: HopStage::Aside,
-            side: 1.0,
+            side: HOP_SIDE,
             turbo: false,
         }
     }
 
-    /// Starts a chain from the car as it is: the travel is turned away toward the middle of the
-    /// road, so the drift thrown back the other way drifts toward the side it came from. With
-    /// `turbo`, a charge of turbo is fired with the first jump.
-    pub fn start(&mut self, car: &Car, track: &Track, turbo: bool) {
+    /// Starts a chain from the car as it is. With `turbo`, a charge of turbo is fired with the
+    /// first jump.
+    pub fn start(&mut self, turbo: bool) {
         self.turbo = turbo;
-        let lateral = track.project_near(car.position, car.road).lateral;
-        // Right of the middle (lateral negative), turned away to the left, the drift thrown right.
-        self.side = if lateral > 0.0 { -1.0 } else { 1.0 };
+        self.side = HOP_SIDE;
         self.stage = HopStage::Aside;
     }
 
@@ -425,9 +427,8 @@ impl BunnyHop {
         if self.stage == HopStage::Away && away() >= HOP_AWAY {
             self.stage = HopStage::Angle;
         }
-        // Already well over to the side it was turned away to, it jumps later, heading back.
-        let flat = if self.flat { HOP_AIM_FLAT } else { 0.0 };
-        let aim = (HOP_AIM - across * HOP_AIM_PER_METER).clamp(-HOP_AIM, HOP_AIM) + flat;
+        // Over to the side it was turned away to, it jumps later, heading back.
+        let aim = (-across * HOP_AIM_PER_METER).clamp(-HOP_AIM, HOP_AIM);
         if self.stage == HopStage::Angle && car.is_drifting() && away() <= aim {
             self.stage = HopStage::Hop;
         }
@@ -446,20 +447,21 @@ impl BunnyHop {
             HopStage::Angle => CarInput::new(true, side * HOP_ANGLE_STEER).with_drift(true),
             HopStage::Hop if car.is_airborne() => {
                 let flown = car.airtime;
-                // The stick toward the drift's side only until the car is tilted, which it then
-                // keeps: back at rest before the road, so a press arriving late on it changes
-                // nothing there.
-                let tilting = !self.flat && car.tilt.to_degrees() * side < HOP_TILTED;
-                let steer = if tilting { side * HOP_TILT } else { 0.0 };
-                CarInput::new(true, steer)
+                // The stick to the right, the way the car travels: the barrel roll goes that way,
+                // and the Air Roll tilts it onto its right side, nose down. Landing flat, no Air
+                // Roll. The drift button held, the stick does nothing else, in the air or on the
+                // one wheel, so one arriving late on the road changes nothing.
+                CarInput::new(true, -side * HOP_TILT)
                     .with_drift(true)
-                    .with_air_roll(tilting, 0.3)
-                    .with_dash(flown >= HOP_DODGE && !car.dodged)
+                    .with_air_roll(!self.flat, HOP_PITCH)
+                    // Pressed only just after take-off: held into a landing a client sees late, a
+                    // dash with the stick turned would throw the car across the road.
+                    .with_dash((HOP_DODGE..HOP_DODGE * 4.0).contains(&flown) && !car.dodged)
                     .with_thrust((HOP_THRUST.0..HOP_THRUST.1).contains(&flown))
             }
             HopStage::Hop => CarInput::new(true, 0.0)
                 .with_drift(true)
-                .with_jump(!car.jump_button)
+                .with_jump(!car.jump_button && car.wheel <= HOP_JUMP_WHEEL)
                 .with_turbo(turbo),
         }
     }
@@ -578,7 +580,7 @@ impl BunnyHopRun {
             && BunnyHop::lined_up(car, track, HOP_START)
         {
             self.phase = HopPhase::Hopping;
-            self.pilot.start(car, track, true);
+            self.pilot.start(true);
         }
         if self.phase == HopPhase::Hopping && self.was_airborne && !car.is_airborne() {
             self.landings += 1;

@@ -46,7 +46,22 @@ const HOP: Kind = Kind {
     drop: 0.0,
     bright: 2.0,
 };
-/// The smaller ring that follows it.
+/// Where the one wheel a car lands on touches the road, shed as it lands and while it rides it, so
+/// the wheel is seen on the road (since v1.0.0-rc.68, the user's word "Verifie qu'on voit bien le
+/// contact de la roue unique sur le sol").
+const CONTACT: Kind = Kind {
+    from: 0.3,
+    to: 1.6,
+    life: 0.3,
+    drop: 0.0,
+    bright: 3.0,
+};
+/// Seconds between two of them while the car rides its wheel.
+const CONTACT_SECONDS: f32 = 0.04;
+/// Where the drawn wheels stand from the car's middle, ahead and out (`weight.rs`).
+const CONTACT_AHEAD: f32 = 1.5;
+const CONTACT_OUT: f32 = 1.0;
+/// The smaller ring that follows a hop's.
 const HOP_ECHO: Kind = Kind {
     from: 0.5,
     to: 3.0,
@@ -118,6 +133,7 @@ struct Seen {
     thrusting: bool,
     on_wheel: bool,
     last_pulse: f32,
+    last_contact: f32,
 }
 
 /// A ring drawn black, which adds nothing, just in front of the camera for as long as the player
@@ -186,6 +202,7 @@ fn shed_rings(
         let was = seen.entry(snapshot.id).or_default();
         let airborne = car.is_airborne() && !car.is_falling();
         let mut shed = Vec::new();
+        let mut contact = false;
         // Leaving the road upward: a hop, or the thruster lifting the car off.
         if airborne && !was.airborne && car.climb > 1.0 {
             if car.thrusting {
@@ -206,15 +223,24 @@ fn shed_rings(
         if car.wheel > 0.0 && !was.on_wheel {
             shed.push((HOP_ECHO, 0.0));
         }
+        if car.wheel > 0.0
+            && !car.is_airborne()
+            && (!was.on_wheel || now - was.last_contact >= CONTACT_SECONDS)
+        {
+            contact = true;
+            was.last_contact = now;
+        }
         was.on_wheel = car.wheel > 0.0;
         was.airborne = airborne;
         was.thrusting = car.thrusting;
-        if shed.is_empty() {
+        if shed.is_empty() && !contact {
             continue;
         }
-        let (at, up) = under(car, &track.0);
+        let (middle, up) = under(car, &track.0);
         let color = NEONS[usize::from(look_of(snapshot.id).neon)].1;
-        for (kind, delay) in shed {
+        let shed = shed.into_iter().map(|(kind, delay)| (kind, delay, middle));
+        let touch = contact.then(|| (CONTACT, 0.0, wheel_down(car, &track.0)));
+        for (kind, delay, at) in shed.chain(touch) {
             let material = materials.add(StandardMaterial {
                 base_color: Color::BLACK,
                 unlit: true,
@@ -239,6 +265,19 @@ fn shed_rings(
             ));
         }
     }
+}
+
+/// Where the lowest wheel of a tilted car touches the road: ahead if its nose is down, on the
+/// side it is tilted to (positive, its right).
+fn wheel_down(car: &Car, track: &racing_sim::track::Track) -> Vec3 {
+    let ahead = Vec2::from_angle(car.body_heading());
+    let right = -ahead.perp();
+    let point = car.position
+        + ahead * CONTACT_AHEAD * car.nose.signum()
+        + right * CONTACT_OUT * car.tilt.signum();
+    let surface = track.surface_near(point, car.road);
+    let up = world::rotation_on_surface(car.heading, surface.gradient) * Vec3::Y;
+    world::position(point, surface.height) + up * 0.08
 }
 
 /// Where a car's rings start: on the road under it, or just under its hull in the air, and the

@@ -179,9 +179,10 @@ const WHEEL_TILT: (f32, f32) = (9.0, 70.0);
 /// A car that was in the air for less than this, in seconds, went over a bump: it does not land.
 const LANDING_AIRTIME: f32 = 0.15;
 /// How fast the Air Roll tilts the car toward where the stick asks, and how fast it comes back
-/// level on one wheel and on the four, per second.
+/// level on one wheel and on the four, per second: slowly on the wheel (5 before v1.0.0-rc.68), so
+/// it is seen standing on it.
 const TILT_RATE: f32 = 14.0;
-const LEVEL_ON_WHEEL: f32 = 5.0;
+const LEVEL_ON_WHEEL: f32 = 2.0;
 const LEVEL_ON_ROAD: f32 = 16.0;
 /// The climb a dodge gives a car that is coming down, in m/s, and the share of the pull of
 /// gravity it feels while it rolls: the roll has the time to go right round before the road.
@@ -985,7 +986,7 @@ impl Car {
     }
 
     /// The dodge: once a flight, a press of the dash in the air rolls the car right round, quickly,
-    /// to the side of the stick, and throws it the way its body points. What Rocket Racing chains
+    /// to the side of the stick, and throws it on along its travel. What Rocket Racing chains
     /// its hops with (since v1.0.0-rc.64, the user's word "Après le jump, on doit pouvoir air
     /// dodge et ca nous fait faire un tonneau rapide dans la direction de la voiture").
     fn dodge(&mut self, input: CarInput, tuning: &CarTuning) {
@@ -1001,15 +1002,15 @@ impl Car {
         };
         self.climb = self.climb.max(DODGE_LIFT);
         let share = (1.0 - self.velocity.length() / tuning.dodge_top_speed).max(0.0);
-        let body = Vec2::from_angle(self.body_heading());
-        let before = self.velocity;
-        self.velocity += body * tuning.dodge_speed * share;
-        if self.is_drifting() && before.length_squared() > 1e-6 {
-            // The travel bent toward the nose, which stays where it was pointing.
-            let bent = before.angle_to(self.velocity);
-            self.heading = wrap_angle(self.heading + bent);
-            self.body -= bent;
-        }
+        // Along the travel (since v1.0.0-rc.68, the user's word "le tonneau est ce qui donne une
+        // grosse impulsion dans la trajectoire de la voiture"): before, along the body, it bent a
+        // drifting car's travel toward its nose at every hop.
+        let along = if self.velocity.length_squared() > 1e-6 {
+            self.velocity.normalize()
+        } else {
+            Vec2::from_angle(self.body_heading())
+        };
+        self.velocity += along * tuning.dodge_speed * share;
     }
 
     /// Whether the car holds its line: with the drift button held in the air, its orientation, its
@@ -3177,10 +3178,11 @@ mod tests {
         }
     }
 
-    /// A press of the dash in the air rolls the car right round and throws it the way its body
-    /// points, across its travel in a drift, its nose where it was; once a flight.
+    /// A press of the dash in the air rolls the car right round and throws it on along its travel,
+    /// a drift's body still across it, its nose where it was; once a flight (along the body until
+    /// v1.0.0-rc.68).
     #[test]
-    fn a_dodge_throws_the_car_where_it_points_once_a_flight() {
+    fn a_dodge_throws_the_car_along_its_travel_once_a_flight() {
         let track = Track::build(&open_track()).unwrap();
         let tuning = tuning();
         let mut car = at_top_speed(&track);
@@ -3193,7 +3195,11 @@ mod tests {
         car.step(drifting(0.0).with_dash(true), &tuning, &track);
         let gained = car.velocity - before;
         assert!(gained.length() > 3.0, "{gained}");
-        assert!(gained.angle_to(Vec2::from_angle(body)).abs() < 0.05);
+        assert!(gained.angle_to(before).abs() < 1e-3);
+        assert!(
+            car.velocity.angle_to(Vec2::from_angle(body)).abs() > 0.1,
+            "still across"
+        );
         assert!(wrap_angle(car.body_heading() - body).abs() < 1e-3);
         assert!(car.roll > 0.0 && car.dodged);
         let speed = car.velocity.length();
