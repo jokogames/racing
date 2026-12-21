@@ -323,6 +323,10 @@ pub const HOP_THRUST: (f32, f32) = (0.28, 0.38);
 /// and how far it is pushed forward, the nose down: the car lands on its front right wheel.
 pub const HOP_TILT: f32 = 0.9;
 pub const HOP_PITCH: f32 = 1.0;
+/// The tilt and the nose, in degrees, at which it lets the stick go: the Air Roll turning the car
+/// for as long as it is held (since v1.0.0-rc.69), it is held only until the car is there.
+pub const HOP_TILTED: f32 = 45.0;
+pub const HOP_NOSE: f32 = 18.0;
 /// Landed on its wheel, the car rides it until wheel_time has only this left, in seconds, before
 /// it jumps again: long enough to be seen standing on it, never so long it runs out.
 pub const HOP_JUMP_WHEEL: f32 = 0.15;
@@ -346,7 +350,7 @@ pub const HOP_AWAY: f32 = 35.0;
 pub const HOP_AWAY_STEER: f32 = 0.6;
 /// How far into the drift the stick is turned: part way, so the travel comes back round slowly
 /// enough for the body, swinging out at `drift_swing_rate`, to get far across it first.
-pub const HOP_ANGLE_STEER: f32 = 0.6;
+pub const HOP_ANGLE_STEER: f32 = 0.75;
 /// The travel's angle off the road, in degrees, at which the drifting car jumps, for every meter
 /// it is across the road: on the side it was turned away to, it jumps once the travel points that
 /// much back toward the middle, which the line held through the hops then keeps; at most
@@ -447,13 +451,20 @@ impl BunnyHop {
             HopStage::Angle => CarInput::new(true, side * HOP_ANGLE_STEER).with_drift(true),
             HopStage::Hop if car.is_airborne() => {
                 let flown = car.airtime;
-                // The stick to the right, the way the car travels: the barrel roll goes that way,
-                // and the Air Roll tilts it onto its right side, nose down. Landing flat, no Air
-                // Roll. The drift button held, the stick does nothing else, in the air or on the
-                // one wheel, so one arriving late on the road changes nothing.
-                CarInput::new(true, -side * HOP_TILT)
+                // The dodge first, the stick at rest so it throws the car on along its travel and
+                // rolls it the way it travels, to the right; then the Air Roll, the stick to the
+                // right and forward until the car is over on its right side and its nose down,
+                // which it then keeps. Landing flat, no Air Roll. The drift button held, the stick
+                // does nothing else, in the air or on the one wheel, so one arriving late on the
+                // road changes nothing.
+                let rolling = !self.flat && car.dodged;
+                let tilting = rolling && -side * car.tilt.to_degrees() < HOP_TILTED;
+                let pitching = rolling && car.nose.to_degrees() < HOP_NOSE;
+                let steer = if tilting { -side * HOP_TILT } else { 0.0 };
+                let pitch = if pitching { HOP_PITCH } else { 0.0 };
+                CarInput::new(true, steer)
                     .with_drift(true)
-                    .with_air_roll(!self.flat, HOP_PITCH)
+                    .with_air_roll(rolling, pitch)
                     // Pressed only just after take-off: held into a landing a client sees late, a
                     // dash with the stick turned would throw the car across the road.
                     .with_dash((HOP_DODGE..HOP_DODGE * 4.0).contains(&flown) && !car.dodged)

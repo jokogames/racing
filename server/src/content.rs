@@ -438,9 +438,12 @@ mod tests {
                 if car.is_airborne() {
                     flown += 1;
                     grounded = 0;
-                    input = CarInput::new(true, if tilted { 0.9 } else { 0.0 })
+                    // The Air Roll turning the car over for as long as it is held (since
+                    // v1.0.0-rc.69), the stick only after the dodge and until it is tilted.
+                    let tilting = tilted && flown > 2 && car.tilt < 0.5;
+                    input = CarInput::new(true, if tilting { 0.9 } else { 0.0 })
                         .with_drift(true)
-                        .with_air_roll(tilted, 0.3)
+                        .with_air_roll(tilted, if tilting { 0.3 } else { 0.0 })
                         .with_dash(dodging && flown == 2);
                 } else {
                     if flown > 0 && car.wheel > 0.0 {
@@ -478,7 +481,7 @@ mod tests {
 
     /// The whole `--bunny-hop` run (`autopilot::BunnyHopRun`) from the grid, as the client drives
     /// it: a charge of turbo filled in a slalom of drifts, then down a straight the turbo and a
-    /// chain of at least five hops, every one on one wheel (or every one flat), off the walls.
+    /// chain of at least four hops, every one on one wheel (or every one flat), off the walls.
     /// Asked every tick, and every third tick as a client running at 20 frames a second asks it,
     /// its last answer held in between.
     #[test]
@@ -542,7 +545,8 @@ mod tests {
             }
             assert!(!chains.is_empty(), "never hopped");
             for &(hops, on_wheel, walls) in &chains {
-                assert!(hops >= 5, "{chains:?}");
+                // Four since v1.0.0-rc.69: the wider drift takes longer to angle the car.
+                assert!(hops >= 4, "{chains:?}");
                 assert_eq!(on_wheel, if flat { 0 } else { hops }, "{chains:?}");
                 assert_eq!(walls, 0, "{chains:?}");
             }

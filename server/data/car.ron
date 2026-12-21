@@ -135,15 +135,18 @@
     // 111, the user finding it turned too fast. Since v1.0.0-rc1, 52: about 65 degrees per second.
     // 64 since v1.0.0-rc.63, at the user's word above: the slide turns calmer. Past top speed, on a
     // boost or the turbo, the curve opens with the speed, so a slide never turns faster than it
-    // does at top speed.
-    drift_radius_tight: 64.0,
+    // does at top speed. 80 since v1.0.0-rc.69 (64), the user's word after trying the hops: "On va
+    // encore trop / trop vite, dans la direction ou on drift".
+    drift_radius_tight: 80.0,
     // Holding the drift button multiplies the drift radius by this: it tightens the turn beyond
     // what the stick alone gives. Held with the stick well against the drift, it carries the drift
     // over to the other side, charge and all, through an S.
     // 0.7 until v0.1.77: held, the drift turned at 105 degrees a second, the user finding it threw
     // the car to the side so fast nobody wanted to hold it. Now it tightens a little.
-    // 0.73 since v1.0.0-rc.63, so the held drift keeps its curve of 47 m.
-    drift_button_tighten: 0.73,
+    // 0.73 since v1.0.0-rc.63, so the held drift keeps its curve of 47 m; 0.85 since v1.0.0-rc.69,
+    // see drift_radius_tight, held still tighter than let slide (the user's rule: good players
+    // always hold the drift, to slide, straighten or take a turn tighter).
+    drift_button_tighten: 0.85,
     // What holding the button costs, in m/s² when it is pressed, then that much more per second it
     // stays held: a drift costs nothing, tightening it does, harder and harder.
     // 1.5 and 0.5 until v0.1.77: holding braked, so it cost speed and paid nothing. Now it costs
@@ -155,8 +158,9 @@
     // 311 km/h down to 260 and a second to 217; let go, the drift's boost gives it back. 20 for a
     // lighter brake, 45 for a brutal one.
     // 20 since v1.0.0-rc.64, the user's word "Le drift ralentit un peu trop, drifter n'est pas
-    // intéressant pour le gain de vitesse".
-    drift_button_drag: 20.0,
+    // intéressant pour le gain de vitesse". 14 since v1.0.0-rc.69: the wider curve holds the
+    // button longer through a turn, and good players hold it all the time (the user's rule).
+    drift_button_drag: 14.0,
     drift_button_drag_ramp: 0.0,
     // Since v0.1.78, the user's word "forcer le drift [...] doit etre une mechanic centrale pour
     // faire du boost/vitesse": held, a drift charges this many times faster, and its body swings
@@ -258,12 +262,14 @@
     air_roll_grip: 10.0,
     air_roll_dive: 30.0,
     air_roll_lift: 35.0,
-    // Since v1.0.0-rc.64 the stick to a side in an Air Roll tilts the car, to air_roll_tilt degrees,
-    // and pushed forward puts its nose down by air_roll_nose, so it can be landed on one wheel;
-    // it turns the car only finely (1 before). 50 since v1.0.0-rc.68 (35 before), the car standing
-    // clearly on its one wheel, at the user's word "de manière plus évident, sur la roue avant droite".
-    air_roll_tilt: 50.0,
-    air_roll_nose: 18.0,
+    // Since v1.0.0-rc.64 the stick to a side in an Air Roll tilts the car, and pushed forward puts
+    // its nose down, so it can be landed on one wheel; it turns the car only finely (1 before).
+    // Since v1.0.0-rc.69 ("Le air roll doit être fluide et continu, en fonction du joystick tout
+    // simplement") it turns over at the stick's share of air_roll_rate and its nose at that of
+    // air_roll_pitch_rate (degrees a second), round and round, kept once let go of; before, the stick
+    // set an angle, at most 50 and 18, the car eased to.
+    air_roll_rate: 300.0,
+    air_roll_pitch_rate: 120.0,
 
     // The dodge (since v1.0.0-rc.64, the user's word "Après le jump, on doit pouvoir air dodge et
     // ca nous fait faire un tonneau rapide dans la direction de la voiture"): the dash pressed in the
@@ -274,8 +280,10 @@
     dodge_speed: 20.0,
     dodge_top_speed: 150.0,
     // Landing flat, the road takes this share of what the car has beyond top_speed; landing on one
-    // wheel it takes nothing, then nor for wheel_time (s): jump again before they run out.
-    landing_loss: 0.5,
+    // wheel it takes nothing, then nor for wheel_time (s): jump again before they run out, since
+    // v1.0.0-rc.69 the car then coming down flat ("Rater le bhop / une partie du bhop doit être plus
+    // punitif"), and on its side or roof it loses a quarter of all its speed. 0.8 since then (0.5).
+    landing_loss: 0.8,
     wheel_time: 0.3,
 
     // Out of a drift (since v0.1.53): this share of the body's angle across the travel becomes a
