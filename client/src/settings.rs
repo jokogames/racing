@@ -74,6 +74,9 @@ pub struct Script {
     pub editor: bool,
     /// In the editor, press TRY once the draft builds.
     pub editor_try: bool,
+    /// Draw every car as its garage car even in the test hall, where the test mule stands for
+    /// them all (since v1.0.0-rc.70, to film the hops in another car).
+    pub garage_cars: bool,
     /// In the editor, select and frame this piece of the draft's scenery, counted from 0.
     pub editor_prop: Option<usize>,
     /// Let the autopilot drive, in this style.
@@ -424,6 +427,10 @@ pub fn read() -> Settings {
         #[arg(long, requires = "editor")]
         editor_try: bool,
 
+        /// Draw every car as its garage car even in the test hall, rather than the test mule.
+        #[arg(long)]
+        garage_cars: bool,
+
         /// In the editor, select and frame this piece of the draft's scenery, counted from 0.
         #[arg(long, requires = "editor")]
         editor_prop: Option<usize>,
@@ -564,6 +571,7 @@ pub fn read() -> Settings {
             garage_tab: args.garage_tab,
             editor: args.editor,
             editor_try: args.editor_try,
+            garage_cars: args.garage_cars,
             editor_prop: args.editor_prop,
             autopilot: autopilot_style(args.autopilot, args.autopilot_drift),
             jump: args.jump,
@@ -658,6 +666,7 @@ pub fn read() -> Settings {
             garage_tab: get("garage_tab"),
             editor: has("editor"),
             editor_try: has("editor_try"),
+            garage_cars: has("garage_cars"),
             editor_prop: get("editor_prop").and_then(|value| value.parse().ok()),
             autopilot: autopilot_style(has("autopilot"), has("autopilot_drift")),
             jump: get("jump").and_then(|value| value.parse().ok()),

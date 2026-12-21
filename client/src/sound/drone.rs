@@ -43,12 +43,16 @@ pub struct Drive {
     pub charge: f32,
     /// 1 while the thruster burns: a low roar of its own.
     pub thrust: f32,
+    /// 1 while the car flies: the hum thins and the air whistles past it (since v1.0.0-rc.70).
+    pub flight: f32,
+    /// 1 while the car rides one wheel: the growl of a tyre loaded alone (since v1.0.0-rc.70).
+    pub wheel: f32,
 }
 
 /// [`Drive`] as the audio thread reads it while the game writes it: one number at a time, each
 /// whole, which is all a sound gliding toward them needs.
 #[derive(Default)]
-pub struct Controls([AtomicU32; 6]);
+pub struct Controls([AtomicU32; 8]);
 
 impl Controls {
     pub fn set(&self, drive: Drive) {
@@ -59,6 +63,8 @@ impl Controls {
             drive.drift,
             drive.charge,
             drive.thrust,
+            drive.flight,
+            drive.wheel,
         ];
         for (slot, value) in self.0.iter().zip(values) {
             slot.store(value.to_bits(), Ordering::Relaxed);
@@ -66,8 +72,8 @@ impl Controls {
     }
 
     fn get(&self) -> Drive {
-        let [on, speed, boost, drift, charge, thrust] =
-            [0, 1, 2, 3, 4, 5].map(|slot| f32::from_bits(self.0[slot].load(Ordering::Relaxed)));
+        let [on, speed, boost, drift, charge, thrust, flight, wheel] = [0, 1, 2, 3, 4, 5, 6, 7]
+            .map(|slot| f32::from_bits(self.0[slot].load(Ordering::Relaxed)));
         Drive {
             on,
             speed,
@@ -75,6 +81,8 @@ impl Controls {
             drift,
             charge,
             thrust,
+            flight,
+            wheel,
         }
     }
 }
@@ -100,9 +108,15 @@ impl Decodable for Drone {
             air: Hiss::new(0xa1e),
             grit: Hiss::new(0x9217),
             blast: Hiss::new(0xb1a5),
+            whoosh: Hiss::new(0x5ee7),
+            rubber: Hiss::new(0x7e4e),
+            growl: 0.0,
             wind: Filter::default(),
             skid: Filter::default(),
             burn: Filter::default(),
+            whistle: Filter::default(),
+            tyre: Filter::default(),
+            squeal: Filter::default(),
         }
     }
 }
@@ -126,9 +140,16 @@ pub struct DroneSamples {
     air: Hiss,
     grit: Hiss,
     blast: Hiss,
+    whoosh: Hiss,
+    rubber: Hiss,
+    /// Where the tyre's growl is in its cycle, from 0 to 1.
+    growl: f32,
     wind: Filter,
     skid: Filter,
     burn: Filter,
+    whistle: Filter,
+    tyre: Filter,
+    squeal: Filter,
 }
 
 impl Iterator for DroneSamples {
@@ -147,6 +168,8 @@ impl Iterator for DroneSamples {
         follow(&mut self.now.drift, self.asked.drift);
         follow(&mut self.now.charge, self.asked.charge);
         follow(&mut self.now.thrust, self.asked.thrust);
+        follow(&mut self.now.flight, self.asked.flight);
+        follow(&mut self.now.wheel, self.asked.wheel);
         let Drive {
             on,
             speed,
@@ -154,6 +177,8 @@ impl Iterator for DroneSamples {
             drift,
             charge,
             thrust,
+            flight,
+            wheel,
         } = self.now;
         if on < 1e-4 {
             return Some(0.0);
@@ -177,7 +202,9 @@ impl Iterator for DroneSamples {
             + 0.3 * (TAU * 2.0 * self.hum + 0.3).sin();
         let hum = (chord * 0.9).tanh();
         let whine = (TAU * self.whine).sin() * 0.05 * boost;
-        let thrusters = hum * (0.2 + 0.2 * speed.min(1.3) + 0.1 * boost) + whine;
+        // Off the road the hum loses its body, the thrusters pushing on nothing.
+        let thrusters =
+            hum * (0.2 + 0.2 * speed.min(1.3) + 0.1 * boost) * (1.0 - 0.45 * flight) + whine;
 
         // The air: nothing standing still, and at speed a dark rush kept well under the hum,
         // rising and falling in slow gusts so it never settles into one steady hiss; it opens up
@@ -203,7 +230,24 @@ impl Iterator for DroneSamples {
         let (_, roar) = self.burn.run(self.blast.next(), 260.0, 1.1);
         let burn = roar * 0.45 * thrust;
 
-        Some((AMPLITUDE * on * (thrusters + wind + skid + burn)).clamp(-1.0, 1.0))
+        // In flight: the air whistling past the body, a band of noise higher the faster it goes,
+        // over the wind that is already there (since v1.0.0-rc.70).
+        let (_, whistled) =
+            self.whistle
+                .run(self.whoosh.next(), 700.0 + 900.0 * speed.min(2.0), 0.35);
+        let whistle = whistled * 0.22 * flight * speed.min(1.6);
+
+        // On one wheel: one tyre carrying the car, a low growl of rubber that rises with the
+        // speed, rough, under a thin squeal (since v1.0.0-rc.70).
+        self.growl = (self.growl + (38.0 + 30.0 * speed.min(2.0)) * step).fract();
+        let rubber = self.rubber.next();
+        let (rumble, _) = self.tyre.run(rubber, 140.0 + 60.0 * speed.min(2.0), 1.0);
+        let (_, squeal) = self
+            .squeal
+            .run(rubber, 2400.0 + 600.0 * speed.min(2.0), 0.15);
+        let tyre = wheel * (1.6 * rumble * (0.6 + 0.4 * (TAU * self.growl).sin()) + 0.1 * squeal);
+
+        Some((AMPLITUDE * on * (thrusters + wind + skid + burn + whistle + tyre)).clamp(-1.0, 1.0))
     }
 }
 

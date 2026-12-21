@@ -181,6 +181,10 @@ pub fn main() {
     }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some((dir, fps, seconds)) = settings.record {
+        app.add_plugins(sound::tape::TapePlugin {
+            dir: dir.clone(),
+            seconds,
+        });
         app.add_plugins(record::RecordPlugin { dir, fps, seconds });
     }
 

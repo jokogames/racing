@@ -1,6 +1,6 @@
 [package]
 name = "racing-client"
-version = "1.0.0-rc.69"
+version = "1.0.0-rc.70"
 edition = "2024"
 license = "Unlicense"
 
@@ -69,6 +69,9 @@ tokio-tungstenite-wasm = "0.9.0"
 
 # Native: command line, identity file in the user data directory, networking thread.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# --record writes its frames as PNGs compressed fast, to keep up with 60 a second (the version
+# Bevy already uses).
+image = { version = "0.25", default-features = false, features = ["png"] }
 # `--capture` saves its screenshot as a PNG.
 bevy = { version = "0.19.1", default-features = false, features = ["png"] }
 clap = { version = "4.6.7", features = ["derive"] }

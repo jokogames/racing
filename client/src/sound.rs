@@ -11,7 +11,8 @@
 //! - **The car**: a tick as it breaks into a drift, a whoosh as a drift pays its boost, a deeper
 //!   and longer one for the turbo, a soft bell as a charge of turbo fills, a thud on a wall, as
 //!   hard as the hit, a bang as it hops (the "PAF" of a four-stroke engine firing), a thump and a
-//!   roar as its thruster lights, a knock as it lands. Under them, without a break, the drone of
+//!   roar as its thruster lights, a knock as it lands, a whoosh as it barrel rolls, a chirp as it
+//!   lands on one wheel and a slam as a landing goes wrong. Under them, without a break, the drone of
 //!   `sound/drone.rs`: thrusters, wind and the hiss of the drift. The player's own car is heard as it is predicted, on the frame the
 //!   press is seen; a spectator hears the car they watch.
 //! - **The menus**: a tick as the focus moves and a click on whatever is pressed.
@@ -19,6 +20,8 @@
 pub mod bang;
 mod drone;
 pub mod horn;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tape;
 mod tone;
 
 use std::collections::HashMap;
@@ -44,7 +47,7 @@ use crate::weight::FollowedPush;
 
 /// The speed the drone takes for a car's top speed, in m/s: the shipped car's. The real one is
 /// the server's to know, and a drone a few percent off is still the right drone.
-const DRONE_TOP_SPEED: f32 = 58.0;
+const DRONE_TOP_SPEED: f32 = 86.4;
 /// A boost that grew by more than this, in seconds, was just fired: a prediction corrected by a
 /// tick or two is not one.
 const BOOST_FIRED: f32 = 0.2;
@@ -52,6 +55,8 @@ const BOOST_FIRED: f32 = 0.2;
 /// this much or more is as loud as a hit gets.
 const HIT_FROM: f32 = 1.5;
 const HIT_LOUDEST: f32 = 14.0;
+/// A landing keeping less than this share of the speed it came down at was a bad one, and slams.
+const LANDING_COST: f32 = 0.9;
 /// Scraping along a wall is a hit on every frame: one thud at most this often, in seconds.
 const HIT_EVERY: f64 = 0.15;
 
@@ -113,6 +118,11 @@ pub struct Sounds {
     hop: Handle<Recorded>,
     ignite: Handle<Tone>,
     land: Handle<Tone>,
+    /// The barrel roll's whoosh, the touch of a single wheel and a landing that went wrong
+    /// (since v1.0.0-rc.70).
+    dodge: Handle<Tone>,
+    touch: Handle<Tone>,
+    crash: Handle<Tone>,
     /// Every horn, in the order the wire numbers them (see `sound/horn.rs`).
     pub horns: Vec<Handle<Recorded>>,
     /// In the menus: the focus moved, something was pressed.
@@ -279,6 +289,51 @@ fn add_sounds(
             width: 0.8,
         }),
     });
+    // The barrel roll: air torn open around the body as it spins, a band of noise swept up and
+    // under it a low throb that climbs, the push it gives.
+    let dodge = tones.add(Tone {
+        partials: vec![(90.0, 0.6), (180.0, 0.25)],
+        seconds: 0.55,
+        attack: 0.03,
+        decay: 4.5,
+        slide: 1.8,
+        noise: Some(Noise {
+            level: 1.3,
+            from: 400.0,
+            to: 3800.0,
+            width: 0.5,
+        }),
+    });
+    // One wheel touching down: a short bright chirp of rubber over a firm knock, a clean landing
+    // the player should want to hear again.
+    let touch = tones.add(Tone {
+        partials: vec![(95.0, 1.0), (1480.0, 0.18), (2217.0, 0.1)],
+        seconds: 0.18,
+        attack: 0.002,
+        decay: 22.0,
+        slide: 0.85,
+        noise: Some(Noise {
+            level: 0.8,
+            from: 3400.0,
+            to: 2200.0,
+            width: 0.25,
+        }),
+    });
+    // A landing that went wrong, flat at speed or on the side: a heavy, dull slam with the grit
+    // of the body scraping, falling away.
+    let crash = tones.add(Tone {
+        partials: vec![(55.0, 1.0), (82.0, 0.6), (123.0, 0.3)],
+        seconds: 0.5,
+        attack: 0.002,
+        decay: 8.0,
+        slide: 0.6,
+        noise: Some(Noise {
+            level: 1.4,
+            from: 1400.0,
+            to: 160.0,
+            width: 1.0,
+        }),
+    });
     // The menus: a tick for the focus, barely there, and a short rising click for a press.
     let focus = tones.add(Tone {
         partials: vec![(1046.5, 1.0)],
@@ -316,6 +371,9 @@ fn add_sounds(
         hop,
         ignite,
         land,
+        dodge,
+        touch,
+        crash,
         horns,
         focus,
         press,
@@ -502,6 +560,8 @@ fn play_car(
         drift: f32::from(u8::from(car.is_drifting() && !car.is_airborne())),
         thrust: f32::from(u8::from(car.thrusting)),
         charge,
+        flight: f32::from(u8::from(car.is_airborne())),
+        wheel: f32::from(u8::from(car.wheel > 0.0 && !car.is_airborne())),
     });
 
     if heard.id == Some(id) {
@@ -525,12 +585,23 @@ fn play_car(
         if car.thrusting && !before.thrusting && !before.ignited {
             sounds.play(&mut commands, &sounds.ignite, 0.9);
         }
-        if !car.is_airborne() && before.is_airborne() && before.altitude > 0.3 {
-            sounds.play(
-                &mut commands,
-                &sounds.land,
-                0.5 + 0.08 * before.altitude.min(5.0),
-            );
+        if car.dodged && !before.dodged {
+            sounds.play(&mut commands, &sounds.dodge, 0.8);
+        }
+        if !car.is_airborne() && before.is_airborne() {
+            let kept = car.velocity.length() / before.velocity.length().max(1.0);
+            if car.wheel > 0.0 {
+                // Caught on one wheel: the chirp, and the knock under it.
+                sounds.play(&mut commands, &sounds.touch, 0.9);
+            } else if kept < LANDING_COST {
+                sounds.play(&mut commands, &sounds.crash, 0.95);
+            } else if before.altitude > 0.3 {
+                sounds.play(
+                    &mut commands,
+                    &sounds.land,
+                    0.5 + 0.08 * before.altitude.min(5.0),
+                );
+            }
         }
         if car.turbo.floor() > before.turbo.floor() && car.turbo_boost <= before.turbo_boost {
             sounds.play(&mut commands, &sounds.charged, 0.6);
@@ -642,7 +713,7 @@ mod tests {
             .add_systems(Startup, add_sounds);
         app.update();
         let tones = app.world().resource::<Assets<Tone>>();
-        assert_eq!(tones.len(), 14);
+        assert_eq!(tones.len(), 17);
         assert_eq!(app.world().resource::<Assets<Recorded>>().len(), 7);
         for (_, tone) in tones.iter() {
             let samples: Vec<f32> = tone.decoder().collect();

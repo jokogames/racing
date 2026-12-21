@@ -138,6 +138,7 @@ fn spawn_track(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut cars: ResMut<crate::race::CarAssets>,
+    script: Option<Res<crate::settings::Script>>,
 ) {
     let Some(membership) = &current.0 else {
         return;
@@ -149,8 +150,9 @@ fn spawn_track(
     let track = Arc::clone(&entry.track);
     let theme = entry.description.theme;
     commands.insert_resource(CurrentTheme(theme));
-    // In the test hall every driver is drawn in the test mule.
-    cars.mule = theme == Theme::Lab;
+    // In the test hall every driver is drawn in the test mule, unless asked otherwise.
+    let garage_cars = script.is_some_and(|script| script.garage_cars);
+    cars.mule = theme == Theme::Lab && !garage_cars;
     if theme == Theme::Lab {
         let triangles = lab::spawn(
             &mut commands,

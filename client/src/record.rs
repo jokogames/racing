@@ -53,7 +53,7 @@ impl Plugin for RecordPlugin {
                     };
                     match image.try_into_dynamic() {
                         Ok(dynamic) => {
-                            if let Err(problem) = dynamic.to_rgb8().save(&path) {
+                            if let Err(problem) = save_fast(&dynamic.to_rgb8(), &path) {
                                 error!(%problem, path = %path.display(), "a frame could not be saved");
                             }
                         }
@@ -76,6 +76,20 @@ impl Plugin for RecordPlugin {
         })
         .add_systems(Last, take_frame);
     }
+}
+
+/// A frame as a PNG compressed fast and unfiltered: five times quicker to write than the default,
+/// for a file about twice as large, which is what keeps 60 frames a second (since v1.0.0-rc.70).
+fn save_fast(frame: &image::RgbImage, path: &std::path::Path) -> image::ImageResult<()> {
+    use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    PngEncoder::new_with_quality(file, CompressionType::Fast, FilterType::NoFilter).write_image(
+        frame.as_raw(),
+        frame.width(),
+        frame.height(),
+        image::ExtendedColorType::Rgb8,
+    )
 }
 
 fn take_frame(
