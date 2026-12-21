@@ -465,6 +465,7 @@ pub(super) mod tests {
             gaps: Vec::new(),
             checkpoints: Vec::new(),
             breaches: Vec::new(),
+            plates: Vec::new(),
             theme: Default::default(),
         })
         .unwrap()
@@ -505,6 +506,7 @@ pub(super) mod tests {
             gaps: Vec::new(),
             checkpoints: vec![150.0],
             breaches: Vec::new(),
+            plates: Vec::new(),
             theme: Default::default(),
         };
         description.gaps = vec![Gap {

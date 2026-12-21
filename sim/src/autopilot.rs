@@ -461,13 +461,16 @@ impl BunnyHop {
                 let tilting = rolling && -side * car.tilt.to_degrees() < HOP_TILTED;
                 let pitching = rolling && car.nose.to_degrees() < HOP_NOSE;
                 let steer = if tilting { -side * HOP_TILT } else { 0.0 };
-                let pitch = if pitching { HOP_PITCH } else { 0.0 };
+                // Pressed only just after take-off: held into a landing a client sees late, a dash
+                // with the stick turned would throw the car across the road. The stick forward,
+                // along the travel: at rest the dodge only rolls the car on the spot (since
+                // v1.0.0-rc.71).
+                let dashing = (HOP_DODGE..HOP_DODGE * 4.0).contains(&flown) && !car.dodged;
+                let pitch = if pitching || dashing { HOP_PITCH } else { 0.0 };
                 CarInput::new(true, steer)
                     .with_drift(true)
                     .with_air_roll(rolling, pitch)
-                    // Pressed only just after take-off: held into a landing a client sees late, a
-                    // dash with the stick turned would throw the car across the road.
-                    .with_dash((HOP_DODGE..HOP_DODGE * 4.0).contains(&flown) && !car.dodged)
+                    .with_dash(dashing)
                     .with_thrust((HOP_THRUST.0..HOP_THRUST.1).contains(&flown))
             }
             HopStage::Hop => CarInput::new(true, 0.0)
@@ -521,6 +524,9 @@ const SLALOM_STEER: f32 = 0.6;
 /// many degrees: slower, the drift button only brakes; turned further, the autopilot brings it
 /// back first.
 const SLALOM_SPEED: f32 = 60.0;
+/// How much more straight than [`HOP_START`] the slalom leaves itself, in meters: past it the car
+/// lines up and hops without a turbo (900 since v1.0.0-rc.71, 500 before).
+const SLALOM_ROOM: f32 = 900.0;
 const SLALOM_ANGLE: f32 = 30.0;
 
 /// How far the car points from the road's direction, in radians, positive to the left.
@@ -549,7 +555,34 @@ pub enum HopPhase {
     /// Lined up on a straight with a charge of turbo: the hops of [`BunnyHop`], the turbo fired
     /// with the first jump, to the straight's end.
     Hopping,
+    /// A plate ahead on the wall: over to it, a jump, the air dodge onto it, a moment pressed
+    /// there, a jump off it and a dash away along the stick (since v1.0.0-rc.71).
+    Plate,
 }
+
+/// Where the plate move of a [`BunnyHopRun`] is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PlateStage {
+    /// On the road, steered over to [`PLATE_LINE`] from the plate's wall.
+    #[default]
+    Over,
+    /// In the air, the dodge toward the plate pressed.
+    Up,
+    /// Pressed on the plate.
+    On,
+    /// Jumped off it, a dash away along the stick, until the road.
+    Off,
+}
+
+/// How far ahead of a plate the run starts moving over to it, in meters along the road, how far
+/// from its wall it lines the car up, in meters, and how far along the plate it jumps.
+pub const PLATE_AHEAD: f32 = 220.0;
+/// How fast the car is going when the first chain starts off the grid, in m/s.
+pub const HOP_FROM_GRID: f32 = 40.0;
+pub const PLATE_LINE: f32 = 16.0;
+pub const PLATE_JUMP: f32 = 15.0;
+/// How long the car stays pressed on the plate before it jumps off, in seconds.
+pub const PLATE_HANG: f32 = 0.7;
 
 /// A lap of the autopilot that bunny hops down every straight it can (`--bunny-hop`): it fills a
 /// charge of turbo in a slalom of drifts, lines up on a straight, then hops with [`BunnyHop`],
@@ -564,6 +597,12 @@ pub struct BunnyHopRun {
     pub landings: u32,
     pub on_wheel: u32,
     was_airborne: bool,
+    /// Chains started; none needs a charge of turbo, fired with the first jump when there is one
+    /// (since v1.0.0-rc.71, so the hops start from the grid).
+    chains: u32,
+    pub plate_stage: PlateStage,
+    /// Meters along the lap where the plate being dodged onto begins, so it is done once.
+    plate_at: Option<f32>,
 }
 
 impl BunnyHopRun {
@@ -575,6 +614,9 @@ impl BunnyHopRun {
             landings: 0,
             on_wheel: 0,
             was_airborne: false,
+            chains: 0,
+            plate_stage: PlateStage::Over,
+            plate_at: None,
         }
     }
 
@@ -584,14 +626,34 @@ impl BunnyHopRun {
         let projection = track.project_near(car.position, car.road);
         let near_a_wall =
             projection.lateral.abs() > track.half_width_at(projection.distance) - HOP_WALL_MARGIN;
+        if self.phase != HopPhase::Plate
+            && let Some(plate) = plate_ahead(track, projection.distance)
+            && self.plate_at != Some(plate.at)
+        {
+            self.phase = HopPhase::Plate;
+            self.plate_stage = PlateStage::Over;
+            self.plate_at = Some(plate.at);
+        }
+        if self.phase == HopPhase::Plate {
+            if let Some(input) = self.plate_input(car, track) {
+                return input;
+            }
+            self.phase = HopPhase::Driving;
+        }
         if !straight || near_a_wall {
             self.phase = HopPhase::Driving;
         } else if self.phase == HopPhase::Driving
-            && car.turbo >= 1.0
-            && BunnyHop::lined_up(car, track, HOP_START)
+            && (BunnyHop::lined_up(car, track, HOP_START)
+                // Off the grid, at once: the start's boost and all (since v1.0.0-rc.71).
+                || (self.chains == 0
+                    && car.velocity.length() > HOP_FROM_GRID
+                    && BunnyHop::straight_ahead(car, track, HOP_START)
+                    && !car.is_airborne()
+                    && !car.is_drifting()))
         {
             self.phase = HopPhase::Hopping;
-            self.pilot.start(true);
+            self.chains += 1;
+            self.pilot.start(car.turbo >= 1.0);
         }
         if self.phase == HopPhase::Hopping && self.was_airborne && !car.is_airborne() {
             self.landings += 1;
@@ -602,9 +664,10 @@ impl BunnyHopRun {
             // Leaving room down the straight to come back to the middle and hop.
             HopPhase::Driving
                 if car.turbo < 1.0
+                    && self.chains > 0
                     && car.velocity.length() > SLALOM_SPEED
                     && heading_off_road(car, track).abs() < SLALOM_ANGLE.to_radians()
-                    && BunnyHop::straight_ahead(car, track, HOP_START + 500.0) =>
+                    && BunnyHop::straight_ahead(car, track, HOP_START + SLALOM_ROOM) =>
             {
                 // Lateral is positive to the left and the stick to the right: drifting right
                 // until well right of the middle, then left until well left of it.
@@ -615,9 +678,76 @@ impl BunnyHopRun {
                 CarInput::new(true, self.side * SLALOM_STEER).with_drift(true)
             }
             HopPhase::Driving => autopilot.with_turbo(false),
-            HopPhase::Hopping => self.pilot.input(car, track),
+            HopPhase::Hopping | HopPhase::Plate => self.pilot.input(car, track),
         }
     }
+
+    /// The plate move, or `None` once it is over and the run goes on.
+    fn plate_input(&mut self, car: &Car, track: &Track) -> Option<CarInput> {
+        let plate = *track
+            .plates()
+            .iter()
+            .find(|plate| Some(plate.at) == self.plate_at)?;
+        let projection = track.project_near(car.position, car.road);
+        let along = (projection.distance - plate.at).rem_euclid(track.length());
+        let before = along > track.length() / 2.0;
+        let past = !before && along > plate.length;
+        // Lateral is positive to the left: the plate's wall, and the line held from it.
+        let wall = if plate.side == super::track::scenery::Side::Left {
+            1.0
+        } else {
+            -1.0
+        };
+        let line = wall * (track.half_width_at(projection.distance) - PLATE_LINE);
+        // Toward the plate is a stick to the right for a plate on the right.
+        let toward = -wall;
+        match self.plate_stage {
+            PlateStage::Over if past => return None,
+            // Coming down from a hop: level, onto the four wheels.
+            PlateStage::Over if car.is_airborne() => return Some(CarInput::new(true, 0.0)),
+            PlateStage::Over => {
+                // Steered over to the line, gripping, straightened along the road.
+                let off = heading_off_road(car, track);
+                let steer = ((projection.lateral - line) * 0.04 + off * 2.5).clamp(-0.6, 0.6);
+                let ready = !before
+                    && along > PLATE_JUMP
+                    && along < plate.length / 2.0
+                    && (projection.lateral - line).abs() < 8.0;
+                if !ready {
+                    return Some(CarInput::new(true, steer));
+                }
+                self.plate_stage = PlateStage::Up;
+            }
+            PlateStage::Up if car.plated => self.plate_stage = PlateStage::On,
+            // Missed it and back on the road: the run goes on.
+            PlateStage::Up if !car.is_airborne() && car.dodged => return None,
+            PlateStage::On if !car.plated => self.plate_stage = PlateStage::Off,
+            PlateStage::Off if !car.is_airborne() => return None,
+            _ => {}
+        }
+        Some(match self.plate_stage {
+            // The jump, then the ray along the stick to the plate's side: onto it.
+            PlateStage::Up => CarInput::new(true, toward)
+                .with_jump(!car.is_airborne())
+                .with_dash(car.is_airborne() && car.airtime > 0.08),
+            // Pressed there for a moment, then a jump off it.
+            PlateStage::On => CarInput::new(true, 0.0)
+                .with_jump(car.pressed > 0.0 && car.pressed < super::car::PLATE_PRESS - PLATE_HANG),
+            // Off it, the dash along the stick, forward and away from the plate.
+            PlateStage::Off => CarInput::new(true, -toward * 0.5)
+                .with_air_roll(false, 1.0)
+                .with_dash(car.airtime > 0.12 && !car.dodged),
+            PlateStage::Over => CarInput::new(true, 0.0),
+        })
+    }
+}
+
+/// The plate whose start lies within [`PLATE_AHEAD`] ahead of `distance` along the lap, if any.
+fn plate_ahead(track: &Track, distance: f32) -> Option<&super::track::Plate> {
+    track
+        .plates()
+        .iter()
+        .find(|plate| (plate.at - distance).rem_euclid(track.length()) < PLATE_AHEAD)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

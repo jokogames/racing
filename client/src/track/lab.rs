@@ -33,6 +33,9 @@ const ORANGE: Color = Color::srgb(0.95, 0.42, 0.06);
 const WHITE: Color = Color::srgb(0.93, 0.94, 0.95);
 /// What glows: the ceiling's lamps and the windows of the observation rooms.
 const LAMP: Color = Color::srgb(0.97, 0.985, 1.0);
+/// A plate's face, and the neon that lines it (since v1.0.0-rc.71).
+const PLATE: Color = Color::srgb(0.1, 0.22, 0.42);
+const PLATE_NEON: Color = Color::srgb(0.2, 0.85, 1.0);
 const WINDOW: Color = Color::srgb(0.62, 0.86, 0.97);
 
 /// How many meters a texture's tile covers.
@@ -166,6 +169,7 @@ fn build(track: &Track) -> Hall {
     girders::girders(&mut hall.plain, &mut hall.neon, track);
     measures(&mut hall.plain, track);
     gantries(&mut hall, track);
+    plates(&mut hall, track);
 
     let room = Room::around(track);
     pillars(&mut hall.gridded, track, &room);
@@ -460,6 +464,57 @@ fn stripe(plain: &mut Geometry, track: &Track, distance: f32, across: (f32, f32)
                 .map(|(point, lateral)| on_road(track, point, lateral, MARKING_HEIGHT)),
             MARKING,
         );
+    }
+}
+
+/// The plates an air dodge lands a car on: tall blue panels standing on their wall, lined in
+/// neon along their top and their ends, with a stripe of it every few meters so their speed past
+/// the car is seen.
+fn plates(hall: &mut Hall, track: &Track) {
+    const STEP: f32 = 4.0;
+    const THICK: f32 = 0.5;
+    for plate in track.plates() {
+        let side = if plate.side == racing_sim::track::scenery::Side::Left {
+            1.0
+        } else {
+            -1.0
+        };
+        let pieces = (plate.length / STEP).ceil().max(1.0) as usize;
+        for piece in 0..pieces {
+            let distance = (plate.at + piece as f32 * STEP).rem_euclid(track.length());
+            let point = track.point_at(distance);
+            let base = track.height_beside(&point, side * point.half_width);
+            // x along the road, z to its left, from the foot of the wall.
+            let frame = Frame::new(
+                world::position(point.position, base),
+                world::direction(point.direction),
+                world::direction(point.direction.perp()),
+            );
+            let inner = side * point.half_width;
+            let (near, far) = (inner, inner + side * THICK);
+            let (z0, z1) = (near.min(far), near.max(far));
+            let along = STEP.min(plate.length - piece as f32 * STEP) + 0.05;
+            hall.plain.block(
+                &frame,
+                Vec3::new(0.0, 0.0, z0),
+                Vec3::new(along, plate.height, z1),
+                PLATE,
+            );
+            hall.neon.block(
+                &frame,
+                Vec3::new(0.0, plate.height - 0.35, z0 - 0.05),
+                Vec3::new(along, plate.height, z1 + 0.05),
+                PLATE_NEON,
+            );
+            if piece % 3 == 0 {
+                hall.neon.block(
+                    &frame,
+                    Vec3::new(0.0, WALL_HEIGHT, z0 - 0.06),
+                    Vec3::new(0.25, plate.height, z1 + 0.06),
+                    PLATE_NEON,
+                );
+            }
+        }
     }
 }
 

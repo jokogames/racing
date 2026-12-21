@@ -2345,6 +2345,7 @@ mod tests {
             gaps: Vec::new(),
             checkpoints: Vec::new(),
             breaches: Vec::new(),
+            plates: Vec::new(),
             theme: Default::default(),
         })
         .unwrap()

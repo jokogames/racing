@@ -105,6 +105,9 @@ pub struct TrackDescription {
     /// Stretches where one of the two walls is missing (see [`Breach`]).
     #[serde(default)]
     pub breaches: Vec<Breach>,
+    /// Tall panels standing on a wall, which an air dodge lands a car on (see [Plate]).
+    #[serde(default)]
+    pub plates: Vec<Plate>,
     /// What the circuit is made of and where it stands (see [`Theme`]). The simulation ignores it.
     #[serde(default)]
     pub theme: Theme,
@@ -204,6 +207,51 @@ impl Breach {
         }
         if !(self.length.is_finite() && self.length >= 4.0 && self.length < length) {
             return Err("the length must be at least 4 meters and shorter than the lap");
+        }
+        Ok(())
+    }
+}
+
+/// A plate (since v1.0.0-rc.71, the user's word "Tu ajouteras des plaques parfois sur lesquels tu
+/// feras un air dodge"): a tall panel standing on one wall, from the road up to height, for
+/// length meters. An air dodge whose stick points at it within reach throws the car onto it, its
+/// wheels pressed flat against it, and the car rides along it for a moment before it falls or jumps
+/// off (see Car::start_dash).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, Encode, Decode)]
+#[serde(deny_unknown_fields)]
+pub struct Plate {
+    /// Meters along the lap from the start line where the plate begins.
+    pub at: f32,
+    /// How long it is along the road, in meters.
+    pub length: f32,
+    /// Which wall it stands on, looking along the driving direction.
+    pub side: Side,
+    /// How high its top stands over the road, in meters.
+    #[serde(default = "plate_height")]
+    pub height: f32,
+}
+
+const fn plate_height() -> f32 {
+    10.0
+}
+
+impl Plate {
+    /// Whether the plate stands on the wall on the side of lateral (positive on the left)
+    /// distance meters along a lap length meters round.
+    pub fn covers(&self, distance: f32, lateral: f32, length: f32) -> bool {
+        (lateral > 0.0) == (self.side == Side::Left)
+            && (distance - self.at).rem_euclid(length) < self.length
+    }
+
+    fn validate(&self, length: f32) -> Result<(), &'static str> {
+        if !(self.at.is_finite() && (0.0..length).contains(&self.at)) {
+            return Err("the distance along the track must be between zero and its length");
+        }
+        if !(self.length.is_finite() && (4.0..=600.0).contains(&self.length)) {
+            return Err("the length must be from 4 to 600 meters");
+        }
+        if !(self.height.is_finite() && (2.0..=30.0).contains(&self.height)) {
+            return Err("the height must be from 2 to 30 meters");
         }
         Ok(())
     }
@@ -630,6 +678,11 @@ pub enum TrackError {
         index: usize,
         reason: &'static str,
     },
+    /// A plate cannot stand as written.
+    InvalidPlate {
+        index: usize,
+        reason: &'static str,
+    },
     /// A checkpoint cannot be placed as written.
     InvalidCheckpoint {
         index: usize,
@@ -667,6 +720,7 @@ impl fmt::Display for TrackError {
             Self::InvalidPad { index, reason } => write!(f, "pad {index}: {reason}"),
             Self::InvalidGap { index, reason } => write!(f, "gap {index}: {reason}"),
             Self::InvalidBreach { index, reason } => write!(f, "breach {index}: {reason}"),
+            Self::InvalidPlate { index, reason } => write!(f, "plate {index}: {reason}"),
             Self::InvalidCheckpoint { index, reason } => {
                 write!(f, "checkpoint {index}: {reason}")
             }
@@ -750,6 +804,7 @@ pub struct Track {
     /// Meters along the lap of every gate, the start line first.
     gates: Vec<f32>,
     breaches: Vec<Breach>,
+    plates: Vec<Plate>,
     /// The lowest the road ever lies, in meters.
     lowest: f32,
     /// Where every piece of the centerline lies on the plane, to find the road near a position
@@ -883,6 +938,20 @@ impl Track {
                 .validate(lap)
                 .map_err(|reason| TrackError::InvalidBreach { index, reason })?;
         }
+        for (index, plate) in description.plates.iter().enumerate() {
+            plate
+                .validate(lap)
+                .map_err(|reason| TrackError::InvalidPlate { index, reason })?;
+            if description.breaches.iter().any(|breach| {
+                breach.side == plate.side
+                    && (breach.covers(plate.at, 1.0, lap) || breach.covers(plate.at, -1.0, lap))
+            }) {
+                return Err(TrackError::InvalidPlate {
+                    index,
+                    reason: "a plate cannot stand where its wall is missing",
+                });
+            }
+        }
         for (index, prop) in description.scenery.iter().enumerate() {
             prop.validate(length as f32)
                 .map_err(|reason| TrackError::InvalidProp { index, reason })?;
@@ -911,6 +980,7 @@ impl Track {
             pads: description.pads.clone(),
             gaps: description.gaps.clone(),
             breaches: description.breaches.clone(),
+            plates: description.plates.clone(),
             lowest,
             gates: std::iter::once(0.0)
                 .chain(description.checkpoints.iter().copied())
@@ -950,6 +1020,18 @@ impl Track {
         self.breaches
             .iter()
             .any(|breach| breach.covers(distance, lateral, self.length))
+    }
+
+    /// The plates standing on the walls, in the order the file gives them.
+    pub fn plates(&self) -> &[Plate] {
+        &self.plates
+    }
+
+    /// The plate standing on the wall on the side of lateral (positive on the left) distance`n    /// meters along the lap, if one does.
+    pub fn plate_at(&self, distance: f32, lateral: f32) -> Option<&Plate> {
+        self.plates
+            .iter()
+            .find(|plate| plate.covers(distance, lateral, self.length))
     }
 
     /// The lowest the road ever lies, in meters: under it there is nothing to land on.

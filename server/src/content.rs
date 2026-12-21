@@ -443,7 +443,18 @@ mod tests {
                     let tilting = tilted && flown > 2 && car.tilt < 0.5;
                     input = CarInput::new(true, if tilting { 0.9 } else { 0.0 })
                         .with_drift(true)
-                        .with_air_roll(tilted, if tilting { 0.3 } else { 0.0 })
+                        // The dodge with the stick forward, along the travel: at rest it is a
+                        // barrel roll on the spot (since v1.0.0-rc.71).
+                        .with_air_roll(
+                            tilted,
+                            if tilting {
+                                0.3
+                            } else if flown == 2 {
+                                1.0
+                            } else {
+                                0.0
+                            },
+                        )
                         .with_dash(dodging && flown == 2);
                 } else {
                     if flown > 0 && car.wheel > 0.0 {
@@ -499,6 +510,8 @@ mod tests {
             let mut run = BunnyHopRun::new(flat);
             // Hops, on one wheel, wall ticks, of each chain; ticks against a wall driving.
             let mut chains: Vec<(usize, usize, usize)> = Vec::new();
+            // Chains broken off for a plate ahead (since v1.0.0-rc.71), short by design.
+            let mut for_a_plate: Vec<bool> = Vec::new();
             let (mut driving_walls, mut was_airborne) = (0, false);
             for tick in 0..(150.0 / TICK_SECONDS) as usize {
                 let before = run.phase;
@@ -518,6 +531,10 @@ mod tests {
                         track.project_near(car.position, car.road).lateral,
                     );
                     chains.push((0, 0, 0));
+                    for_a_plate.push(false);
+                }
+                if before == HopPhase::Hopping && run.phase == HopPhase::Plate {
+                    *for_a_plate.last_mut().unwrap() = true;
                 }
                 car.step(input, &tuning, track);
                 let projection = track.project_near(car.position, car.road);
@@ -544,9 +561,9 @@ mod tests {
                 chains.pop();
             }
             assert!(!chains.is_empty(), "never hopped");
-            for &(hops, on_wheel, walls) in &chains {
+            for (&(hops, on_wheel, walls), &plate) in chains.iter().zip(&for_a_plate) {
                 // Four since v1.0.0-rc.69: the wider drift takes longer to angle the car.
-                assert!(hops >= 4, "{chains:?}");
+                assert!(plate || hops >= 4, "{chains:?}");
                 assert_eq!(on_wheel, if flat { 0 } else { hops }, "{chains:?}");
                 assert_eq!(walls, 0, "{chains:?}");
             }

@@ -149,15 +149,20 @@ fn send_input(
                     // as the server's `the_bunny_hop_run_fills_a_turbo_then_hops_down_a_straight`.
                     _ if script.bunny_hop => {
                         hop.pilot.flat = script.bunny_hop_flat;
-                        let (phase, stage, landings) = (hop.phase, hop.pilot.stage, hop.landings);
+                        let (phase, stage, landings, plate) =
+                            (hop.phase, hop.pilot.stage, hop.landings, hop.plate_stage);
                         let input = hop.input(&car, &track.0, input);
                         if hop.phase != phase
                             || hop.pilot.stage != stage
                             || hop.landings != landings
+                            || hop.plate_stage != plate
                         {
                             info!(
                                 phase = ?hop.phase,
                                 stage = ?hop.pilot.stage,
+                                plate = ?hop.plate_stage,
+                                pressed = car.pressed,
+                                altitude = car.altitude,
                                 body = car.body.to_degrees(),
                                 landings = hop.landings,
                                 on_wheel = hop.on_wheel,

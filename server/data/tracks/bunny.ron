@@ -13,4 +13,10 @@
         Straight(length: 150.0),
     ],
     checkpoints: [950.0, 2350.0, 3350.0],
+    // Plates for the air dodge (since v1.0.0-rc.71, the user's word "Tu ajouteras des plaques
+    // parfois sur lesquels tu feras un air dodge"): one on the right wall of each straight.
+    plates: [
+        (at: 1450.0, length: 300.0, side: Right, height: 10.0),
+        (at: 3600.0, length: 300.0, side: Right, height: 10.0),
+    ],
 )

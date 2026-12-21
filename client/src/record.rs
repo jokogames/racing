@@ -109,10 +109,13 @@ fn take_frame(
         }
         return;
     }
-    if now - recording.last < recording.every {
+    // On a clock of its own, a frame due every `every`, a little early allowed: a game drawing at
+    // just over 60 a second otherwise misses every other frame of a recording at 60, the one
+    // that comes a hair too soon (since v1.0.0-rc.71; recordings at 60 held 33 a second).
+    if now < recording.last + recording.every * 0.75 {
         return;
     }
-    recording.last = now;
+    recording.last = (recording.last + recording.every).max(now - recording.every);
     let path = recording
         .dir
         .join(format!("frame_{:08}.png", (elapsed * 1000.0) as u64));

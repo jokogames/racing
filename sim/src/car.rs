@@ -27,7 +27,7 @@ use glam::Vec2;
 use serde::Deserialize;
 
 use super::TICK_SECONDS;
-use super::track::Track;
+use super::track::{Track, TrackProjection};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Encode, Decode)]
 pub struct Car {
@@ -143,6 +143,12 @@ pub struct Car {
     /// Where the dodge throws the car while its barrel roll lasts, the angle of a direction on the
     /// ground: its travel when it was pressed, turned toward the stick (since v1.0.0-rc.69).
     pub dodge_toward: f32,
+    /// Whether the dodge throws the car at all: not with the stick at rest, a barrel roll on the
+    /// spot, nor onto a plate (since v1.0.0-rc.71).
+    pub dodge_push: bool,
+    /// Whether the Dash under way, or the press it ended in, is onto a plate, in the air: the car
+    /// hangs there, out of gravity's reach, until it ends (since v1.0.0-rc.71).
+    pub plated: bool,
     /// How far the car is tilted about its length, in radians, its right side down positive, and
     /// its nose about its width, down positive: turned by the Air Roll, kept once it is let go
     /// of, and what it lands on (since v1.0.0-rc.64). Back level on the road.
@@ -201,6 +207,15 @@ const DODGE_FLOAT: f32 = 0.5;
 /// car comes down nose first, so on a front wheel.
 const NOSE_PER_FALL: f32 = 0.009;
 const NOSE_MOST: f32 = 0.16;
+/// How far an air dodge looks for a plate along the stick, in meters, how long the car stays
+/// pressed on the one it reaches, in seconds, and how hard a jump off it pushes the car away, in
+/// m/s (since v1.0.0-rc.71, the user's word "c'est comme si on lancait un rayon depuis le centre
+/// de la voiture dans la direction du joystick, si ce rayon touche jusqu'à une distance que tu vas
+/// déterminer, ca nous rotationne sur notre longueur pour que nos roues viennent se plaquer sur la
+/// surface touchée").
+pub const PLATE_REACH: f32 = 30.0;
+pub const PLATE_PRESS: f32 = 1.2;
+const WALL_JUMP_PUSH: f32 = 14.0;
 /// Seconds over which a car pressed against a wall rolls back onto its wheels.
 const PRESS_RELEASE: f32 = 0.2;
 
@@ -1002,9 +1017,35 @@ impl Car {
     /// to the side of the stick, and throws it on along its travel. What Rocket Racing chains
     /// its hops with (since v1.0.0-rc.64, the user's word "Après le jump, on doit pouvoir air
     /// dodge et ca nous fait faire un tonneau rapide dans la direction de la voiture").
-    fn dodge(&mut self, input: CarInput, tuning: &CarTuning) {
+    fn dodge(&mut self, input: CarInput, tuning: &CarTuning, track: &Track, dt: f32) {
         self.dodged = true;
-        let steer = input.steer();
+        let (steer, pitch) = (input.steer(), input.pitch());
+        let forward = self.forward();
+        let right = -forward.perp();
+        let stick = Vec2::new(pitch, steer);
+        // The stick at rest: a barrel roll on the spot, throwing the car nowhere (since
+        // v1.0.0-rc.71, the user's word "Si stick a neutre : simple tonneau sur place").
+        if stick.length() < DASH_STICK {
+            self.roll = tuning.roll_time;
+            self.roll_side = if self.is_drifting() { -self.drift } else { 1 };
+            self.dodge_push = false;
+            return;
+        }
+        // The ray from the middle of the car along the stick: a plate within reach takes the car,
+        // rolled about its length until its wheels are pressed flat on it.
+        let aim = (forward * pitch + right * steer).normalize();
+        if let Some((across, side)) = self.plate_along(aim, tuning, track)
+            && tuning.dash_speed > 0.0
+        {
+            self.dash_side = side;
+            self.dash = across / tuning.dash_speed + 2.0 * dt;
+            self.dash_length = self.dash;
+            self.plated = true;
+            self.dodge_push = false;
+            self.climb = 0.0;
+            return;
+        }
+        self.dodge_push = true;
         self.roll = tuning.roll_time;
         // Toward the stick's side; at rest, in a drift, toward the side that leads, the way the
         // car travels (since v1.0.0-rc.69; toward the drift's side before, "dans le mauvais
@@ -1027,13 +1068,61 @@ impl Car {
         } else {
             self.body_heading()
         };
-        self.dodge_toward = wrap_angle(travel - steer * DODGE_STICK_ANGLE.to_radians());
+        // Toward where the stick points, as far as DODGE_STICK_ANGLE off the travel; pulled back
+        // against it, a barrel roll on the spot (since v1.0.0-rc.71: the stick read around the
+        // car's body, its forward and its sides, as the ray to a plate is).
+        let off = wrap_angle(aim.to_angle() - travel);
+        if off.abs() > 2.0 * DODGE_STICK_ANGLE.to_radians() {
+            self.dodge_push = false;
+        }
+        let most = DODGE_STICK_ANGLE.to_radians();
+        self.dodge_toward = wrap_angle(travel + off.clamp(-most, most));
+    }
+
+    /// The plate a ray from the middle of the car along im reaches within [PLATE_REACH], if
+    /// any: how far the car has to go straight across, toward the side of its body the plate is
+    /// on, to be pressed on it, and that side (1 right, -1 left).
+    fn plate_along(&self, aim: Vec2, tuning: &CarTuning, track: &Track) -> Option<(f32, i8)> {
+        let here = track.project_near(self.position, self.road);
+        if !track.within_walls(&here) {
+            return None;
+        }
+        let point = track.point_at(here.distance);
+        let left = point.direction.perp();
+        let toward_left = aim.dot(left);
+        if toward_left.abs() < 0.1 {
+            return None;
+        }
+        let limit = track.half_width_at(here.distance) - tuning.collision_radius;
+        let wall = limit * toward_left.signum();
+        let reach = (wall - here.lateral) / toward_left;
+        if !(0.0..=PLATE_REACH).contains(&reach) {
+            return None;
+        }
+        let hit = here.distance + aim.dot(point.direction) * reach;
+        let plate = track.plate_at(hit.rem_euclid(track.length()), wall)?;
+        if self.altitude >= plate.height {
+            return None;
+        }
+        let right = -self.forward().perp();
+        let toward_right = aim.dot(right);
+        if toward_right.abs() < 0.1 {
+            return None;
+        }
+        let side: i8 = if toward_right > 0.0 { 1 } else { -1 };
+        // Straight across the body toward that side, to the wall.
+        let across = right * f32::from(side);
+        let sideways = across.dot(left);
+        if sideways * toward_left <= 0.05 {
+            return None;
+        }
+        Some((((wall - here.lateral) / sideways).max(0.0), side))
     }
 
     /// The dodge's throw, gathered over its barrel roll: growing then easing, so the car is felt
     /// to accelerate toward where it was sent rather than jolted there, `dodge_speed` in all.
     fn push_dodge(&mut self, tuning: &CarTuning, dt: f32) {
-        if !self.dodged || self.roll <= 0.0 || tuning.roll_time <= 0.0 {
+        if !self.dodged || !self.dodge_push || self.roll <= 0.0 || tuning.roll_time <= 0.0 {
             return;
         }
         let done = 1.0 - self.roll / tuning.roll_time;
@@ -1148,9 +1237,12 @@ impl Car {
         self.dash_button = input.dash;
         if pressed && self.is_airborne() {
             if !self.dodged {
-                self.dodge(input, tuning);
+                self.dodge(input, tuning, track, dt);
             }
             return;
+        }
+        if self.dash <= 0.0 && self.pressed <= 0.0 {
+            self.plated = false;
         }
         if !pressed || self.dash_wait > 0.0 {
             return;
@@ -1209,6 +1301,16 @@ impl Car {
             return None;
         }
         Some(((wall - here.lateral) / toward_left).max(0.0))
+    }
+
+    /// Whether the plate the car was thrown onto still stands beside it, on its dash_side, higher
+    /// than it flies.
+    fn plate_beside(&self, track: &Track, here: &TrackProjection) -> bool {
+        let across = -self.forward().perp() * f32::from(self.dash_side);
+        let toward_left = across.dot(track.point_at(here.distance).direction.perp());
+        track
+            .plate_at(here.distance, toward_left)
+            .is_some_and(|plate| self.altitude < plate.height)
     }
 
     /// While a dash lasts, the car's sideways speed toward its side is kept up to `dash_speed`:
@@ -1287,6 +1389,7 @@ impl Car {
     /// the road. On the road it is the road's own rise (`road_rate`), so a car that leaves a
     /// climbing road, by a jump or off a lip, carries that climb into the air, and one that leaves
     /// a diving road falls with it.
+    #[allow(clippy::too_many_arguments)]
     fn fly(
         &mut self,
         input: CarInput,
@@ -1294,6 +1397,7 @@ impl Car {
         road: bool,
         inside: bool,
         road_rate: f32,
+        clinging: bool,
         dt: f32,
     ) {
         let pressed = input.jump && !self.jump_button;
@@ -1301,6 +1405,23 @@ impl Car {
         let thrust_pressed = input.thrust && !self.thrust_button;
         self.thrust_button = input.thrust;
         self.thrusting = false;
+        if clinging {
+            // Pressed on a plate, or thrown at it: the car hangs where it is, riding along it, and a
+            // jump takes it off, pushed away from the plate, with its dodge to use again.
+            self.airtime += dt;
+            if pressed {
+                let away = self.forward().perp() * f32::from(self.dash_side);
+                self.velocity += away * WALL_JUMP_PUSH;
+                self.climb = tuning.jump_speed;
+                self.pressed = 0.0;
+                self.dash = 0.0;
+                self.plated = false;
+                self.dodged = false;
+            } else {
+                self.climb = 0.0;
+                return;
+            }
+        }
         let on_road = self.altitude == 0.0;
         // The height this tick is measured from: a car that was on the road moved with it.
         let reference = if on_road { road_rate } else { 0.0 };
@@ -1460,7 +1581,15 @@ impl Car {
             }
         }
         let road = inside && !track.in_gap(here.distance);
-        self.fly(input, tuning, road, inside, road_rate, dt);
+        let clinging = self.plated
+            && self.is_airborne()
+            && (self.dash > 0.0 || self.plate_beside(track, &here));
+        if self.plated && !clinging {
+            // Off the end of the plate, or its press over: the car falls.
+            self.plated = false;
+            self.pressed = 0.0;
+        }
+        self.fly(input, tuning, road, inside, road_rate, clinging, dt);
         self.pass_gates(track, before.distance, here.distance, inside);
         // On its course: between the walls, not under the road, and where its lap has it. Off
         // it the seconds are counted, and the car brought back when they run out, or at once
@@ -1481,7 +1610,8 @@ impl Car {
         }
 
         // The walls hold a car that is no higher than they are, and that they stand around.
-        let low = !self.is_falling() && self.altitude < WALL_CLEARANCE;
+        let low =
+            !self.is_falling() && (self.altitude < WALL_CLEARANCE || !track.plates().is_empty());
         let hit = if low && (inside || was_inside) {
             self.collide_with_walls(tuning, track, dt)
         } else {
@@ -1970,6 +2100,14 @@ impl Car {
         if overlap <= 0.0 || track.breached(projection.distance, projection.lateral) {
             return None;
         }
+        // Above the wall only a plate stands, as high as it stands.
+        if self.altitude >= WALL_CLEARANCE
+            && track
+                .plate_at(projection.distance, projection.lateral)
+                .is_none_or(|plate| self.altitude >= plate.height)
+        {
+            return None;
+        }
 
         let outward = (self.position - projection.closest).normalize_or_zero();
         self.position -= outward * overlap;
@@ -1983,7 +2121,11 @@ impl Car {
             }
             if self.dash > 0.0 {
                 self.dash = 0.0;
-                self.pressed = tuning.dash_press;
+                self.pressed = if self.plated {
+                    PLATE_PRESS
+                } else {
+                    tuning.dash_press
+                };
             }
             return None;
         }
@@ -3253,8 +3395,21 @@ mod tests {
         }
         let (before, body) = (car.velocity, car.body_heading());
         let aimed = car;
-        car.step(drifting(0.0).with_dash(true), &tuning, &track);
+        // The stick forward, along the travel (at rest since v1.0.0-rc.71 it only rolls the car on
+        // the spot).
+        let forward = drifting(0.0).with_air_roll(false, 1.0);
+        car.step(forward.with_dash(true), &tuning, &track);
         // Gathered over the roll, not thrown at once (since v1.0.0-rc.69).
+        let (mut still, mut undodged) = (aimed, aimed);
+        still.step(drifting(0.0).with_dash(true), &tuning, &track);
+        undodged.step(drifting(0.0), &tuning, &track);
+        while still.roll > 0.0 && still.is_airborne() {
+            still.step(drifting(0.0), &tuning, &track);
+            undodged.step(drifting(0.0), &tuning, &track);
+        }
+        let rolled = still.velocity.length() - undodged.velocity.length();
+        // Whatever it gains is the float of the roll, which keeps it in the air a little longer.
+        assert!(rolled.abs() < 1.5, "a roll on the spot gained {rolled}");
         assert!((car.velocity - before).length() < 0.5);
         while car.roll > 0.0 && car.is_airborne() {
             car.step(drifting(0.0), &tuning, &track);
@@ -3284,6 +3439,69 @@ mod tests {
             car.step(ACCELERATE, &tuning, &track);
         }
         assert!(!car.dodged, "the road gives it back");
+    }
+
+    /// An air dodge with the stick toward a plate within reach throws the car onto it: it hangs
+    /// there, its wheels on it, riding along it out of gravity's reach, until a jump takes it off,
+    /// away from the plate. The same dodge with no plate there is a dash along the stick (since
+    /// v1.0.0-rc.71).
+    #[test]
+    fn an_air_dodge_toward_a_plate_presses_the_car_on_it() {
+        use crate::track::Plate;
+        use crate::track::scenery::Side;
+        let tuning = tuning();
+        let fly_by = |side: Side| {
+            let mut description = open_track();
+            description.plates = vec![Plate {
+                at: 200.0,
+                length: 600.0,
+                side,
+                height: 10.0,
+            }];
+            let track = Track::build(&description).unwrap();
+            let point = track.point_at(300.0);
+            // 12 m from the right wall, at top speed along the road.
+            let lateral = -(track.half_width_at(300.0) - tuning.collision_radius - 12.0);
+            let mut car = Car::new(point.position + point.direction.perp() * lateral, 0.0);
+            car.heading = point.direction.to_angle();
+            car.velocity = point.direction * tuning.top_speed;
+            car.road = Some(300.0);
+            car.step(ACCELERATE.with_jump(true), &tuning, &track);
+            car.step(ACCELERATE, &tuning, &track);
+            assert!(car.is_airborne());
+            car.step(CarInput::new(true, 1.0).with_dash(true), &tuning, &track);
+            (car, track)
+        };
+        let (mut car, track) = fly_by(Side::Right);
+        assert!(car.plated && car.dash > 0.0, "thrown at the plate");
+        for _ in 0..30 {
+            car.step(ACCELERATE, &tuning, &track);
+        }
+        assert!(car.pressed > 0.0, "pressed on it");
+        assert_eq!(car.press_share(), (1.0, 1.0));
+        let height = car.altitude;
+        for _ in 0..20 {
+            car.step(ACCELERATE, &tuning, &track);
+        }
+        assert!(
+            car.is_airborne() && (car.altitude - height).abs() < 0.05,
+            "hangs there"
+        );
+        let speed = car.velocity.length();
+        assert!(speed > tuning.top_speed * 0.9, "rides along it at {speed}");
+        let lateral = track.project(car.position).lateral;
+        car.step(ACCELERATE.with_jump(true), &tuning, &track);
+        for _ in 0..10 {
+            car.step(ACCELERATE, &tuning, &track);
+        }
+        assert!(!car.plated && car.altitude > height, "jumped off");
+        assert!(
+            track.project(car.position).lateral > lateral + 1.0,
+            "away from the plate"
+        );
+        // No plate on that side: a dash along the stick, the travel turned to the right.
+        let (car, _) = fly_by(Side::Left);
+        assert!(!car.plated && car.dodge_push);
     }
 
     /// Tilted by the Air Roll, the car lands on one wheel, keeps all its speed and stands there for
