@@ -324,15 +324,27 @@ pub const HOP_TILT: f32 = 0.9;
 /// The tilt, in degrees, at which it lets the stick go: well inside what lands on one wheel.
 pub const HOP_TILTED: f32 = 25.0;
 
-/// How far the hop pilot first turns the car's travel away from the road's direction, in degrees,
+/// How far across the road, in meters, the hop pilot first moves the car, gripping with the stick
+/// at [`HOP_ASIDE_STEER`], to the side the drift is thrown to: turning away and drifting back then
+/// carry it about as far across the other way.
+pub const HOP_ASIDE: f32 = 14.0;
+pub const HOP_ASIDE_STEER: f32 = 0.3;
+/// The most the travel turns from the road's direction, in degrees, moving across.
+pub const HOP_ASIDE_ANGLE: f32 = 8.0;
+/// How far the hop pilot then turns the car's travel away from the road's direction, in degrees,
 /// gripping, with the stick at [`HOP_AWAY_STEER`]: what the drift thrown back the other way then
 /// turns back through while the body swings out across it.
-pub const HOP_AWAY: f32 = 30.0;
+pub const HOP_AWAY: f32 = 35.0;
 pub const HOP_AWAY_STEER: f32 = 0.6;
+/// How far into the drift the stick is turned: part way, so the travel comes back round slowly
+/// enough for the body, swinging out at `drift_swing_rate`, to get far across it first.
+pub const HOP_ANGLE_STEER: f32 = 0.6;
 /// The travel's angle off the road, in degrees and still on the side it was turned away to, at
 /// which the drifting car jumps: the dodges bend the travel toward the nose a little each hop,
 /// across the road's direction and on past it, so the chain runs on down the middle.
 pub const HOP_AIM: f32 = 4.0;
+/// Landing flat, slower, every dodge bends the travel further: it jumps this much further away.
+pub const HOP_AIM_FLAT: f32 = 2.0;
 /// How much less it aims away, in degrees, for every meter the car already is across the road on
 /// the side it was turned away to.
 pub const HOP_AIM_PER_METER: f32 = 0.05;
@@ -342,8 +354,10 @@ pub const HOP_LINE_UP_SPEED: f32 = 95.0;
 /// Where a [`BunnyHop`] is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HopStage {
-    /// Gripping, the travel turned away from the road's direction to one side.
+    /// Gripping, the car moved across the road to the side the drift will be thrown to.
     #[default]
+    Aside,
+    /// Gripping, the travel turned away from the road's direction to the other side.
     Away,
     /// A drift thrown to the other side, the button held: the travel turns back toward the road
     /// while the body swings out across it.
@@ -355,7 +369,8 @@ pub enum HopStage {
 /// A pilot chaining bunny hops down a straight, Rocket Racing's way (since v1.0.0-rc.66, the
 /// user's word "on doit d'avoir drifter pour se mettre en biais, vérouiller en maintenant la
 /// touche de drift, jump, tonneau, puis air roll pour atterir sur une roue, et ainsi de suite"):
-/// the car turned away from the road ([`HOP_AWAY`]), then thrown into a drift back the other way,
+/// the car moved across the road ([`HOP_ASIDE`]) and turned away from its direction
+/// ([`HOP_AWAY`]), then thrown into a drift back the other way,
 /// the drift button held from then on, so the body swings out across the travel and stays there;
 /// once the travel points nearly down the road again ([`HOP_AIM`]), the jump, the dodge
 /// [`HOP_DODGE`] after it (the barrel roll, which pushes the car the way its body points), a short
@@ -380,7 +395,7 @@ impl BunnyHop {
     pub fn new(flat: bool) -> Self {
         Self {
             flat,
-            stage: HopStage::Away,
+            stage: HopStage::Aside,
             side: 1.0,
             turbo: false,
         }
@@ -394,7 +409,7 @@ impl BunnyHop {
         let lateral = track.project_near(car.position, car.road).lateral;
         // Right of the middle (lateral negative), turned away to the left, the drift thrown right.
         self.side = if lateral > 0.0 { -1.0 } else { 1.0 };
-        self.stage = HopStage::Away;
+        self.stage = HopStage::Aside;
     }
 
     /// What to press for the car as it is.
@@ -403,12 +418,16 @@ impl BunnyHop {
         // The travel's angle off the road, measured toward the side it is turned away to: left,
         // positive, for a drift thrown to the right.
         let away = || side * travel_off_road(car, track).to_degrees();
+        let across = side * track.project_near(car.position, car.road).lateral;
+        if self.stage == HopStage::Aside && across <= -HOP_ASIDE {
+            self.stage = HopStage::Away;
+        }
         if self.stage == HopStage::Away && away() >= HOP_AWAY {
             self.stage = HopStage::Angle;
         }
         // Already well over to the side it was turned away to, it jumps later, heading back.
-        let over = side * track.project_near(car.position, car.road).lateral;
-        let aim = (HOP_AIM - over * HOP_AIM_PER_METER).clamp(-HOP_AIM, HOP_AIM);
+        let flat = if self.flat { HOP_AIM_FLAT } else { 0.0 };
+        let aim = (HOP_AIM - across * HOP_AIM_PER_METER).clamp(-HOP_AIM, HOP_AIM) + flat;
         if self.stage == HopStage::Angle && car.is_drifting() && away() <= aim {
             self.stage = HopStage::Hop;
         }
@@ -418,8 +437,13 @@ impl BunnyHop {
         let turbo = self.turbo && self.stage == HopStage::Hop;
         match self.stage {
             // Steering right is a positive stick: away to the left is against the drift's side.
+            // Turned toward the drift's side only so far, then held there.
+            HopStage::Aside if away() > -HOP_ASIDE_ANGLE => {
+                CarInput::new(true, side * HOP_ASIDE_STEER)
+            }
+            HopStage::Aside => CarInput::new(true, 0.0),
             HopStage::Away => CarInput::new(true, -side * HOP_AWAY_STEER),
-            HopStage::Angle => CarInput::new(true, side).with_drift(true),
+            HopStage::Angle => CarInput::new(true, side * HOP_ANGLE_STEER).with_drift(true),
             HopStage::Hop if car.is_airborne() => {
                 let flown = car.airtime;
                 // The stick toward the drift's side only until the car is tilted, which it then

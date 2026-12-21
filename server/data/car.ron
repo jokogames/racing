@@ -163,7 +163,10 @@
     // out to this share of drift_angle, under control rather than thrown across.
     drift_button_charge: 1.7,
     // 1 since v1.0.0-rc.63: a free slide's body now swings no further than a held one's did.
-    drift_button_angle: 1.0,
+    // 1.6 since v1.0.0-rc.67, the user's word on the bunny hop: "mettre l'angle de 20 à 45 degré",
+    // their pick of a held drift opening wider, "qu'on affinera": 38 / 1.35 * 1.6, 45 degrees
+    // across at top speed held, 28 tapped.
+    drift_button_angle: 1.6,
     // Seconds a press of the drift button is remembered: pressed a moment before the stick is
     // turned, or before the car is fast enough, it still starts the drift. 0.15 until v0.1.34.
     drift_press_buffer: 0.25,

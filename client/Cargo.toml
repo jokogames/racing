@@ -1,6 +1,6 @@
 [package]
 name = "racing-client"
-version = "1.0.0-rc.66"
+version = "1.0.0-rc.67"
 edition = "2024"
 license = "Unlicense"
 

@@ -481,8 +481,10 @@ pub struct CarTuning {
     /// How much faster a drift charges while the button is held, from 1 (no faster): holding the
     /// button is how a drift is made to pay (since v0.1.78).
     pub drift_button_charge: f32,
-    /// The share of `drift_angle` the body swings out to while the button is held, from 0 to 1: a
-    /// held drift stays under control, less thrown across its travel (since v0.1.78).
+    /// The share of `drift_angle` the body swings out to while the button is held, from 0 to 2:
+    /// under 1 a held drift stays under control, less thrown across its travel (since v0.1.78);
+    /// over 1 it opens wider than a tapped one, to angle the car for a bunny hop (since
+    /// v1.0.0-rc.67).
     pub drift_button_angle: f32,
     /// Seconds a press of the drift button is remembered for. A thumb often lands on the button a
     /// moment before the stick has left the center; without this, that press started nothing.
@@ -788,9 +790,9 @@ impl CarTuning {
                 self.drift_button_charge
             ));
         }
-        if self.drift_button_angle > 1.0 {
+        if !(0.0..=2.0).contains(&self.drift_button_angle) {
             return Err(format!(
-                "drift_button_angle must be at most 1, not {}",
+                "drift_button_angle must be between 0 and 2, not {}",
                 self.drift_button_angle
             ));
         }
@@ -4315,8 +4317,11 @@ mod tests {
         // than 101.1, and the body, less held by the road at that speed, stands 33.5 out.
         // 76.3 since v1.0.0-rc.63, the slide starting calmer; 82.5, the body 31.0 out, since
         // v1.0.0-rc.64, the button braking at 20 m/s² rather than 32.
-        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 82.5, 3.0);
-        near("held, body at 1 s", drift(usize::MAX, 1.0).0, 31.0, 2.0);
+        // Held, the body opens wider than tapped since v1.0.0-rc.67 (`drift_button_angle` 1.6, the
+        // user's word for the bunny hop): 49.6 degrees at 1 s rather than 31, the path a little
+        // wider for it (82.5 before).
+        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 79.3, 3.0);
+        near("held, body at 1 s", drift(usize::MAX, 1.0).0, 49.6, 2.0);
         let held_for = |hold: usize| {
             let mut car = fast();
             let speed = car.velocity.length();
@@ -4394,7 +4399,8 @@ mod tests {
         near(
             "carried over, seconds",
             ticks_over as f32 * TICK_SECONDS,
-            0.92,
+            // 1.13 since v1.0.0-rc.67, the held body having further to swing back (0.92 before).
+            1.13,
             0.04,
         );
         let off = off.into_inner();
