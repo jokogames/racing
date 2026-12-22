@@ -355,7 +355,9 @@ pub const HOP_ANGLE_STEER: f32 = 0.75;
 /// it is across the road: on the side it was turned away to, it jumps once the travel points that
 /// much back toward the middle, which the line held through the hops then keeps; at most
 /// [`HOP_AIM`].
-pub const HOP_AIM_PER_METER: f32 = 0.1;
+/// 0.03 since v1.0.0-rc.74 (0.1): at the speed of rc.73 the line held drifted the car into a wall
+/// after four hops.
+pub const HOP_AIM_PER_METER: f32 = 0.03;
 pub const HOP_AIM: f32 = 3.0;
 /// The fastest a car starts a chain, in m/s: faster, turning away carries it too far across.
 pub const HOP_LINE_UP_SPEED: f32 = 171.0;
@@ -525,8 +527,9 @@ const SLALOM_STEER: f32 = 0.6;
 /// back first.
 const SLALOM_SPEED: f32 = 108.0;
 /// How much more straight than [`HOP_START`] the slalom leaves itself, in meters: past it the car
-/// lines up and hops without a turbo (900 since v1.0.0-rc.71, 500 before).
-const SLALOM_ROOM: f32 = 900.0;
+/// lines up and hops without a turbo (900 since v1.0.0-rc.71, 500 before; 2200 since v1.0.0-rc.74,
+/// the slalom otherwise eating half of the longer straights of rc.73).
+const SLALOM_ROOM: f32 = 2200.0;
 const SLALOM_ANGLE: f32 = 30.0;
 
 /// How far the car points from the road's direction, in radians, positive to the left.
@@ -576,7 +579,8 @@ pub enum PlateStage {
 
 /// How far ahead of a plate the run starts moving over to it, in meters along the road, how far
 /// from its wall it lines the car up, in meters, and how far along the plate it jumps.
-pub const PLATE_AHEAD: f32 = 220.0;
+/// 400 since v1.0.0-rc.74 (220), the car 1.8 times faster coming to it.
+pub const PLATE_AHEAD: f32 = 400.0;
 /// How fast the car is going when the first chain starts off the grid, in m/s.
 pub const HOP_FROM_GRID: f32 = 72.0;
 pub const PLATE_LINE: f32 = 16.0;
