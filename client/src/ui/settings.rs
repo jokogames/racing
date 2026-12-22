@@ -437,9 +437,9 @@ fn spawn_dialog(
         let caption = |text: &'static str, width: Val| {
             (
                 Text::new(text),
-                fonts.caption(12.5),
+                fonts.caption(13.5),
                 theme::CAPTION_SPACING,
-                TextColor(theme::TEXT_FAINT),
+                TextColor(theme::TITLE),
                 TextLayout::justify(Justify::Center),
                 Node { width, ..default() },
             )
@@ -473,9 +473,9 @@ fn spawn_dialog(
                     .with_children(|header| {
                         header.spawn((
                             Text::new(title),
-                            fonts.caption(12.5),
+                            fonts.caption(13.5),
                             theme::CAPTION_SPACING,
-                            TextColor(theme::TEXT_FAINT),
+                            TextColor(theme::TITLE),
                             Node {
                                 width: px(LABEL_WIDTH),
                                 ..default()
@@ -560,9 +560,9 @@ fn spawn_dialog(
             .id();
         commands.entity(card).with_child((
             Text::new("SERVER"),
-            fonts.caption(12.5),
+            fonts.caption(13.5),
             theme::CAPTION_SPACING,
-            TextColor(theme::TEXT_FAINT),
+            TextColor(theme::TITLE),
             Node {
                 margin: UiRect::top(px(8)),
                 ..default()

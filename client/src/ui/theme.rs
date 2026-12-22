@@ -15,6 +15,9 @@ pub const NEON_FAINT: Color = Color::srgba(0.05, 0.6, 1.0, 0.07);
 pub const TEXT: Color = Color::srgb(0.93, 0.95, 0.98);
 pub const TEXT_DIM: Color = Color::srgb(0.60, 0.65, 0.74);
 pub const TEXT_FAINT: Color = Color::srgb(0.40, 0.44, 0.52);
+/// The small titles over a panel or a field, STANDINGS and its like: a bright neon blue rather than
+/// [`TEXT_FAINT`] (since v1.0.0-rc.74, the user's word "il est trop discret/sombre").
+pub const TITLE: Color = Color::srgb(0.38, 0.8, 1.0);
 /// Text on a neon background.
 pub const TEXT_ON_NEON: Color = Color::srgb(0.01, 0.05, 0.1);
 

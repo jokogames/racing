@@ -515,12 +515,15 @@ fn chase_car(
 
 /// How fast the right stick turns the camera round the car and up over it, in radians per second;
 /// how far up and down it goes from where the chase camera hangs, in radians; how long after the
-/// stick is let go of it starts back behind the car, in seconds, and how fast, per second.
-const ORBIT_RATE: Vec2 = Vec2::new(3.6, 1.8);
+/// stick is let go of it starts back behind the car, in seconds, and how fast, per second. Far
+/// livelier since v1.0.0-rc.74 (the user's word "ca doit être beaucoup plus vif"): round the car
+/// in 0.8 s rather than 1.7, back behind it from 0.12 s after rather than 0.35, and at 14 rather
+/// than 5 a second.
+const ORBIT_RATE: Vec2 = Vec2::new(8.0, 3.6);
 const ORBIT_UP: f32 = 0.95;
 const ORBIT_DOWN: f32 = -0.22;
-const ORBIT_REST: f32 = 0.35;
-const ORBIT_BACK: f32 = 5.0;
+const ORBIT_REST: f32 = 0.12;
+const ORBIT_BACK: f32 = 14.0;
 
 /// The orbit and the time since the stick was let go of, `seconds` later, the right stick at
 /// `stick` (since v1.0.0-rc.64, the user's word "On doit maintenant pouvoir faire tourner la
@@ -830,7 +833,7 @@ mod tests {
         let eye = Vec3::new(-8.5, 3.0, 0.0);
         let forward = (Vec3::X * super::LOOK_AHEAD - eye).normalize();
         let (mut orbit, mut idle) = (Vec2::ZERO, 0.0);
-        for _ in 0..30 {
+        for _ in 0..12 {
             (orbit, idle) = super::turned_round(orbit, idle, Vec2::X, 1.0 / 60.0);
         }
         assert!(orbit.x > 1.5, "{orbit}");
@@ -839,7 +842,7 @@ mod tests {
         // Looking right, the camera stands to the left of a car heading along `+x`.
         assert!(turned.z < -7.0 && look.length() < 1e-3, "{turned} {look}");
         let left = orbit;
-        for _ in 0..15 {
+        for _ in 0..6 {
             (orbit, idle) = super::turned_round(orbit, idle, Vec2::ZERO, 1.0 / 60.0);
         }
         assert_eq!(orbit, left, "it left at once");

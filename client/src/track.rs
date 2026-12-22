@@ -150,9 +150,9 @@ fn spawn_track(
     let track = Arc::clone(&entry.track);
     let theme = entry.description.theme;
     commands.insert_resource(CurrentTheme(theme));
-    // In the test hall every driver is drawn in the test mule, unless asked otherwise.
-    let garage_cars = script.is_some_and(|script| script.garage_cars);
-    cars.mule = theme == Theme::Lab && !garage_cars;
+    // In the test hall every driver is drawn in their own car (since v1.0.0-rc.74), the test
+    // mule only when asked for.
+    cars.mule = theme == Theme::Lab && script.is_some_and(|script| script.mule);
     if theme == Theme::Lab {
         let triangles = lab::spawn(
             &mut commands,

@@ -217,9 +217,9 @@ fn spawn_dialog(
         ));
         card.spawn((
             Text::new("NAME"),
-            fonts.caption(12.5),
+            fonts.caption(13.5),
             theme::CAPTION_SPACING,
-            TextColor(theme::TEXT_FAINT),
+            TextColor(theme::TITLE),
         ));
     });
     commands.entity(card).add_child(field);

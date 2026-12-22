@@ -179,7 +179,7 @@ fn caption(fonts: &Fonts, text: &str) -> impl Bundle {
         Text::new(text),
         fonts.caption(13.0),
         theme::CAPTION_SPACING,
-        TextColor(theme::TEXT_FAINT),
+        TextColor(theme::TITLE),
     )
 }
 

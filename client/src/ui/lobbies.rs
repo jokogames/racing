@@ -182,7 +182,7 @@ fn spawn_browser(
             Text::new(text),
             fonts.caption(13.5),
             theme::CAPTION_SPACING,
-            TextColor(theme::TEXT_DIM),
+            TextColor(theme::TITLE),
         )
     };
 
@@ -522,7 +522,7 @@ fn spawn_browser(
                                     Text::default(),
                                     fonts.caption(13.5),
                                     theme::CAPTION_SPACING,
-                                    TextColor(theme::TEXT_DIM),
+                                    TextColor(theme::TITLE),
                                     Node {
                                         margin: UiRect::top(px(6)),
                                         ..default()

@@ -597,9 +597,9 @@ fn spawn_hud(
                 standings.spawn((
                     Slot::StandingsTitle,
                     Text::default(),
-                    fonts.caption(12.5),
+                    fonts.caption(14.5),
                     theme::CAPTION_SPACING,
-                    TextColor(theme::TEXT_FAINT),
+                    TextColor(theme::TITLE),
                     Node {
                         margin: UiRect::bottom(px(4)),
                         ..default()
@@ -1277,7 +1277,7 @@ fn player_list(model: &mut HudModel, membership: &Membership) {
             state.players.len(),
             membership.settings.max_players
         ),
-        theme::TEXT_FAINT,
+        theme::TITLE,
     );
     for (row, player) in state.players.iter().take(ROWS).enumerate() {
         model.shown.insert(Block::StandingRow(row));
@@ -1344,7 +1344,7 @@ fn race_rows(count: usize, own: Option<usize>) -> Vec<usize> {
 
 fn race_standings(model: &mut HudModel, membership: &Membership, view: &RaceView) {
     model.shown.insert(Block::Standings);
-    model.text(Slot::StandingsTitle, "STANDINGS", theme::TEXT_FAINT);
+    model.text(Slot::StandingsTitle, "STANDINGS", theme::TITLE);
     let standings = standings(membership, view);
     let own = standings.iter().position(|(car, _)| *car == membership.car);
     for (row, place) in race_rows(standings.len(), own).into_iter().enumerate() {
