@@ -33,7 +33,10 @@ use racing_protocol::CarLook;
 use crate::geometry::{Frame, Geometry};
 use crate::quality::Detail;
 
+mod coach;
 mod mule;
+
+use coach::{CARBON, Coach, FOOT, METAL, PAINT, RUBBER, smooth_section, turned};
 
 /// The cars, in the order the garage offers them and the wire numbers them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -169,11 +172,8 @@ const GRAPHITE: Color = Color::srgb(0.075, 0.08, 0.095);
 const UNDERSIDE: Color = Color::srgb(0.025, 0.025, 0.035);
 /// The racing stripe.
 const STRIPE: Color = Color::srgb(0.88, 0.88, 0.9);
-/// The cabin's glass: dark, with a lighter sheen on top where the sky shows in it.
+/// The cabin's glass: dark, what it mirrors is the shader's (see `polish.rs`).
 const GLASS: Color = Color::srgb(0.03, 0.05, 0.09);
-const GLASS_SHEEN: Color = Color::srgb(0.12, 0.26, 0.38);
-/// A hover-wheel's face, inside its neon ring.
-const HUB: Color = Color::srgb(0.16, 0.17, 0.2);
 /// The inside of a thruster, white hot and a little blue.
 const THRUSTER: LinearRgba = LinearRgba::new(2.2, 2.9, 3.6, 1.0);
 /// The headlights, a cold white, and the tail lights, red; both bloom.
@@ -181,6 +181,10 @@ const HEADLIGHT: LinearRgba = LinearRgba::new(3.2, 3.4, 3.8, 1.0);
 const TAIL_LIGHT: LinearRgba = LinearRgba::new(3.0, 0.12, 0.2, 1.0);
 /// A thruster's flame where it leaves the nozzle, fading to nothing at its tip.
 const FLAME: LinearRgba = LinearRgba::new(0.28, 0.5, 1.5, 1.0);
+/// And its white core.
+const FLAME_CORE: LinearRgba = LinearRgba::new(0.7, 0.95, 1.5, 1.0);
+/// A tire.
+const TIRE: Color = Color::srgb(0.055, 0.055, 0.065);
 
 /// A cross-section of a body or a cabin: where it stands along the car, how wide it is either
 /// side of its middle, and how high its underside and its top are.
@@ -467,192 +471,6 @@ pub fn nozzles(model: CarModel) -> &'static [Nozzle] {
     model.design().nozzles
 }
 
-/// The eight points round a section, in order, as `(z, y)`: the top, the shoulder, the widest
-/// point, the lower flank, the keel, and back up the other side. A flat deck, a crisp shoulder
-/// line, and the lower flank tucked in under it.
-fn ring(section: &Section) -> [Vec2; 8] {
-    let Section {
-        half_width: w,
-        bottom,
-        top,
-        ..
-    } = *section;
-    let height = top - bottom;
-    let shoulder = Vec2::new(0.84 * w, top - 0.1 * height);
-    let widest = Vec2::new(w, bottom + 0.45 * height);
-    let flank = Vec2::new(0.72 * w, bottom);
-    [
-        Vec2::new(0.0, top),
-        shoulder,
-        widest,
-        flank,
-        Vec2::new(0.0, bottom - 0.02),
-        flank * Vec2::new(-1.0, 1.0),
-        widest * Vec2::new(-1.0, 1.0),
-        shoulder * Vec2::new(-1.0, 1.0),
-    ]
-}
-
-/// The colors of the eight faces between the points of [`ring`]: the top two and the upper flanks
-/// in `upper`, the lower flanks in `flank`, the underside in `under`.
-fn face_colors(upper: Color, flank: Color, under: Color) -> [Color; 8] {
-    [upper, upper, flank, under, under, flank, upper, upper]
-}
-
-/// Builds a closed body through `sections`, its faces colored by `colors` and its two ends closed
-/// in `tail` and `nose`, as finely as `detail` says ([`shaped`], [`rounded_ring`]).
-fn loft(
-    geometry: &mut Geometry,
-    sections: &[Section],
-    colors: [Color; 8],
-    tail: Color,
-    nose: Color,
-    detail: Detail,
-) {
-    let sections = shaped(sections, detail);
-    let sections = &sections[..];
-    let rounded = |section: &Section| rounded_ring(section, detail.car_round);
-    let point = |section: &Section, at: Vec2| Vec3::new(section.x, at.y, at.x);
-    let middle =
-        |section: &Section| Vec3::new(section.x, (section.bottom + section.top) / 2.0, 0.0);
-    let color_of = |face: usize, faces: usize| colors[face * 8 / faces];
-    for pair in sections.windows(2) {
-        let (near, far) = (&pair[0], &pair[1]);
-        let (near_ring, far_ring) = (rounded(near), rounded(far));
-        let faces = near_ring.len();
-        let inside = (middle(near) + middle(far)) / 2.0;
-        for face in 0..faces {
-            let next = (face + 1) % faces;
-            geometry.quad_facing_away(
-                [
-                    point(near, near_ring[face]),
-                    point(near, near_ring[next]),
-                    point(far, far_ring[next]),
-                    point(far, far_ring[face]),
-                ],
-                inside,
-                color_of(face, faces),
-            );
-        }
-    }
-    // The ends, as fans of triangles round their middle, each turned away from the body.
-    for (end, color, inward) in [
-        (&sections[0], tail, 1.0),
-        (&sections[sections.len() - 1], nose, -1.0),
-    ] {
-        let center = middle(end);
-        let inside = center + Vec3::X * inward;
-        let points = rounded(end);
-        let faces = points.len();
-        for face in 0..faces {
-            let a = point(end, points[face]);
-            let b = point(end, points[(face + 1) % faces]);
-            geometry.quad_facing_away([center, a, b, b], inside, color);
-        }
-    }
-}
-
-/// The sections a body is built through at this level: the drawing's own, every other one of them
-/// on the coarsest level (the two ends always kept), or with `car_refine` more put in between each
-/// two on the finest, along a curve through their neighbors (Catmull-Rom), so the body's outline
-/// runs smooth instead of in straight pieces.
-fn shaped(sections: &[Section], detail: Detail) -> Vec<Section> {
-    if detail.car_coarse && sections.len() > 3 {
-        let last = sections.len() - 1;
-        return sections
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| index % 2 == 0 || *index == last)
-            .map(|(_, section)| *section)
-            .collect();
-    }
-    if detail.car_refine == 0 || sections.len() < 2 {
-        return sections.to_vec();
-    }
-    let at = |index: isize| sections[index.clamp(0, sections.len() as isize - 1) as usize];
-    let mut out = Vec::with_capacity(sections.len() * (detail.car_refine + 1));
-    for index in 0..sections.len() - 1 {
-        let index = index as isize;
-        let (p0, p1, p2, p3) = (at(index - 1), at(index), at(index + 1), at(index + 2));
-        out.push(p1);
-        for step in 1..=detail.car_refine {
-            let t = step as f32 / (detail.car_refine + 1) as f32;
-            let curve = |a: f32, b: f32, c: f32, d: f32| {
-                let value = 0.5
-                    * (2.0 * b
-                        + (c - a) * t
-                        + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
-                        + (3.0 * b - a - 3.0 * c + d) * t * t * t);
-                // Never past either section it lies between: no bulge a straight body never had.
-                value.clamp(b.min(c), b.max(c))
-            };
-            out.push(Section {
-                x: p1.x + (p2.x - p1.x) * t,
-                half_width: curve(p0.half_width, p1.half_width, p2.half_width, p3.half_width),
-                bottom: curve(p0.bottom, p1.bottom, p2.bottom, p3.bottom),
-                top: curve(p0.top, p1.top, p2.top, p3.top),
-            });
-        }
-    }
-    out.push(sections[sections.len() - 1]);
-    out
-}
-
-/// The points round a section: [`ring`]'s eight, or on the finest level sixteen, a point put
-/// between each two and pushed out a little from the section's middle, so the body is rounded
-/// between its lines rather than cut flat. The eight stay where they are, and with them the lines
-/// the neon and the stripe follow.
-fn rounded_ring(section: &Section, round: bool) -> Vec<Vec2> {
-    let corners = ring(section);
-    if !round {
-        return corners.to_vec();
-    }
-    let middle = Vec2::new(0.0, (section.bottom + section.top) / 2.0);
-    let mut out = Vec::with_capacity(16);
-    for index in 0..8 {
-        let (a, b) = (corners[index], corners[(index + 1) % 8]);
-        out.push(a);
-        let between = (a + b) / 2.0;
-        let outward = (between - middle).normalize_or_zero();
-        let mut push = outward * a.distance(b) * 0.12;
-        // Never rounded down below the keel: the underside stays where it hovers.
-        push.y = push.y.max(0.0);
-        out.push(between + push);
-    }
-    out
-}
-
-/// The height of the top of `sections` at `x`, along their middle.
-fn top_at(sections: &[Section], x: f32) -> f32 {
-    let pair = sections
-        .windows(2)
-        .find(|pair| x >= pair[0].x && x <= pair[1].x)
-        .expect("on the body");
-    let share = (x - pair[0].x) / (pair[1].x - pair[0].x);
-    pair[0].top + (pair[1].top - pair[0].top) * share
-}
-
-/// A white stripe down the middle of the body, just over its top, along each of `runs`.
-fn stripe(geometry: &mut Geometry, sections: &[Section], runs: &[(f32, f32)]) {
-    for &(from, to) in runs {
-        let steps = 4;
-        for step in 0..steps {
-            let a = from + (to - from) * step as f32 / steps as f32;
-            let b = from + (to - from) * (step + 1) as f32 / steps as f32;
-            let lift = |x: f32| top_at(sections, x) + 0.006;
-            geometry.quad_facing_up(
-                [
-                    Vec3::new(a, lift(a), -0.11),
-                    Vec3::new(b, lift(b), -0.11),
-                    Vec3::new(b, lift(b), 0.11),
-                    Vec3::new(a, lift(a), 0.11),
-                ],
-                STRIPE,
-            );
-        }
-    }
-}
-
 /// The points round a wheel's disc, `z` across the car, as world points of the car.
 fn wheel_ring(axle: &Axle, z: f32, radius: f32, sides: usize) -> Vec<Vec3> {
     let center_y = WHEEL_CLEARANCE + axle.radius;
@@ -670,101 +488,87 @@ fn wheel_ring(axle: &Axle, z: f32, radius: f32, sides: usize) -> Vec<Vec3> {
         .collect()
 }
 
-/// A hover-wheel either side of the car: a graphite disc, its outer face a lighter hub.
-fn wheels(geometry: &mut Geometry, axle: &Axle, sides: usize) {
-    for side in [-1.0f32, 1.0] {
-        let outer = wheel_ring(axle, side * axle.out, axle.radius, sides);
-        let inner = wheel_ring(axle, side * (axle.out - axle.width), axle.radius, sides);
-        let center = Vec3::new(
-            axle.x,
-            WHEEL_CLEARANCE + axle.radius,
-            side * (axle.out - axle.width / 2.0),
-        );
-        for index in 0..sides {
-            let next = (index + 1) % sides;
-            geometry.quad_facing_away(
-                [outer[index], outer[next], inner[next], inner[index]],
-                center,
-                GRAPHITE,
-            );
-            let hub = Vec3::new(axle.x, center.y, side * axle.out);
-            geometry.quad_facing_away([hub, outer[index], outer[next], outer[next]], center, HUB);
-        }
-        // Spokes standing out of the hub's face, under the neon ring, and a cap on their middle.
-        let z = side * (axle.out + 0.008);
-        let middle = Vec3::new(axle.x, center.y, z);
-        let spokes = if sides > 8 { 6 } else { 4 };
-        for spoke in 0..spokes {
-            let angle = spoke as f32 / spokes as f32 * TAU;
-            let along = Vec3::new(angle.cos(), angle.sin(), 0.0);
-            let across = Vec3::new(-angle.sin(), angle.cos(), 0.0) * axle.radius * 0.07;
-            let (near, far) = (along * axle.radius * 0.14, along * axle.radius * 0.66);
-            geometry.quad(
-                [
-                    middle + near - across,
-                    middle + far - across,
-                    middle + far + across,
-                    middle + near + across,
-                ],
-                Vec3::Z * side,
-                GRAPHITE,
-            );
-        }
-        let cap = wheel_ring(axle, side * (axle.out + 0.01), axle.radius * 0.16, 6);
-        for index in 0..6 {
-            let next = (index + 1) % 6;
-            geometry.quad(
-                [middle, cap[index], cap[next], cap[next]],
-                Vec3::Z * side,
-                STRIPE,
-            );
-        }
-    }
+/// Paint on the rims and the thrusters' mouths: bare metal.
+const RIM: Color = Color::srgb(0.66, 0.68, 0.72);
+const STEEL: Color = Color::srgb(0.34, 0.36, 0.4);
+
+/// The lengths of a car's flank with no wheel in them, from tail to nose, as `(from, to)`.
+fn clear_of_wheels(design: &Design, coach: &Coach) -> [(f32, f32); 3] {
+    let [front, rear] = design.axles;
+    let arch = |axle: &Axle| axle.radius + 0.1;
+    [
+        (coach.tail() + 0.02, rear.x - arch(&rear)),
+        (rear.x + arch(&rear), front.x - arch(&front)),
+        (front.x + arch(&front), coach.nose() - 0.12),
+    ]
 }
 
-/// A wing across the car, on struts or set on the body, with end plates or not.
-fn wing(geometry: &mut Geometry, frame: &Frame, wing: &Wing, livery: &Livery, body: &[Section]) {
-    // The wing as drawn below, stood at its stretched height.
-    let wing = &Wing {
-        height: lift(wing.height),
-        ..*wing
-    };
-    let thickness = 0.07;
-    geometry.shaded_block(
-        frame,
-        Vec3::new(wing.back, wing.height - thickness, -wing.span),
-        Vec3::new(wing.front, wing.height, wing.span),
-        UNDERSIDE,
-        livery.body,
-    );
+/// A wing across the car, on struts or set on the body, with end plates or not: a true wing's
+/// profile, round in front and thin behind.
+fn wing(g: &mut Geometry, frame: &Frame, wing: &Wing, livery: &Livery, body: &[Section]) {
+    /// The profile, as shares of its depth and meters up from its top line.
+    const PROFILE: [(f32, f32); 10] = [
+        (0.0, 0.0),
+        (0.35, -0.004),
+        (0.7, -0.012),
+        (0.9, -0.03),
+        (0.98, -0.05),
+        (1.0, -0.07),
+        (0.96, -0.085),
+        (0.75, -0.085),
+        (0.4, -0.05),
+        (0.0, -0.014),
+    ];
+    let height = lift(wing.height);
+    let depth = wing.front - wing.back;
+    for (index, (x, y)) in PROFILE.iter().enumerate() {
+        let (next_x, next_y) = PROFILE[(index + 1) % PROFILE.len()];
+        let at = |x: f32, y: f32, z: f32| Vec3::new(wing.back + depth * x, height + y, z);
+        let (color, finish) = if index < 4 {
+            (livery.body, PAINT)
+        } else {
+            (GRAPHITE, CARBON)
+        };
+        g.finish(finish.0, finish.1);
+        g.quad_facing_away(
+            [
+                at(*x, *y, -wing.span),
+                at(*x, *y, wing.span),
+                at(next_x, next_y, wing.span),
+                at(next_x, next_y, -wing.span),
+            ],
+            at(0.55, -0.045, 0.0),
+            color,
+        );
+    }
+    g.finish(CARBON.0, CARBON.1);
     if wing.struts {
         for z in [-0.45f32, 0.45] {
             let x = (wing.back + wing.front) / 2.0;
-            let root = top_at(body, x.clamp(body[0].x, body[body.len() - 1].x)) - 0.05;
-            geometry.tapered_block(
-                frame,
-                Vec3::new(x - 0.12, root, z - 0.035),
-                Vec3::new(x + 0.12, wing.height - thickness, z + 0.035),
-                0.8,
-                GRAPHITE,
-            );
+            let root = smooth_section(body, x).top - 0.08;
+            // Leaning back from the deck to the wing.
+            let foot = |dx: f32, z: f32| Vec3::new(x + 0.12 + dx, root, z);
+            let head = |dx: f32, z: f32| Vec3::new(x + dx, height - 0.05, z);
+            let ring = |at: &dyn Fn(f32, f32) -> Vec3, half: f32| {
+                [
+                    at(-half, z - 0.02),
+                    at(half, z - 0.02),
+                    at(half, z + 0.02),
+                    at(-half, z + 0.02),
+                ]
+            };
+            g.solid(ring(&foot, 0.15), ring(&head, 0.09), GRAPHITE, GRAPHITE);
         }
     }
     if wing.end_plates {
         for side in [-1.0f32, 1.0] {
-            geometry.block(
+            let z = side * wing.span;
+            g.bevelled_block(
                 frame,
-                Vec3::new(
-                    wing.back - 0.03,
-                    wing.height - 0.24,
-                    side * wing.span - 0.03,
-                ),
-                Vec3::new(
-                    wing.front + 0.03,
-                    wing.height + 0.04,
-                    side * wing.span + 0.03,
-                ),
-                GRAPHITE,
+                Vec3::new(wing.back - 0.03, height - 0.2, z - 0.022),
+                Vec3::new(wing.front + 0.03, height + 0.05, z + 0.022),
+                0.012,
+                livery.body,
             );
         }
     }
@@ -772,294 +576,198 @@ fn wing(geometry: &mut Geometry, frame: &Frame, wing: &Wing, livery: &Livery, bo
 
 /// Everything of a car's body that takes the light: body, cabin, wings and fins. The wheels are
 /// apart ([`wheels_geometry`]): the body rides on its suspension above them (see weight.rs).
+///
+/// Made again in v1.0.0-rc.76: one smooth skin with its fenders in it (see `coach.rs`), where the
+/// body was a faceted loft with everything else set on it as boxes.
 pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
     if livery.model == CarModel::Mule {
         return mule::hull(livery, detail);
     }
     let design = livery.model.design();
+    let open_wheels = livery.model == CarModel::Nova;
+    let coach = Coach::new(design, open_wheels);
     let mut geometry = Geometry::default();
     let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
     let g = &mut geometry;
-    loft(
-        g,
-        design.body,
-        face_colors(livery.body, GRAPHITE, UNDERSIDE),
-        GRAPHITE,
-        livery.body,
-        detail,
+    coach.body(g, livery.body, detail);
+    let canopy = matches!(
+        livery.model,
+        CarModel::Comet | CarModel::Phantom | CarModel::Nova
     );
-    loft(
-        g,
-        design.cabin,
-        face_colors(GLASS_SHEEN, GLASS, GLASS),
-        GLASS,
-        GLASS,
-        detail,
-    );
-    for axle in &design.axles {
-        if livery.model == CarModel::Nova {
-            // The arm out to each wheel.
-            for side in [-1.0f32, 1.0] {
-                g.block(
-                    &frame,
-                    Vec3::new(axle.x - 0.06, 0.5, side * 0.3),
-                    Vec3::new(axle.x + 0.06, 0.56, side * (axle.out - axle.width)),
-                    GRAPHITE,
-                );
+    coach.cabin(g, livery.body, canopy, detail);
+    // Laid on a coarse skin, a piece needs to stand further off it.
+    let off = 0.008 + 0.02 / (1 + detail.car_refine) as f32;
+    let [_, flank, _] = clear_of_wheels(design, &coach);
+    let cabin_front = design.cabin[design.cabin.len() - 1].x;
+    let nose = coach.nose();
+    for side in [-1.0f32, 1.0] {
+        g.finish(PAINT.0, PAINT.1);
+        for (from, to) in design.stripe {
+            coach.patch(g, (*from, *to), [(0.0, 0.5); 2], side, off, STRIPE);
+        }
+        g.finish(CARBON.0, CARBON.1);
+        // The sill, dark, down the flank between the wheels.
+        coach.patch(g, flank, [(3.62, 4.0); 2], side, off, GRAPHITE);
+        if !open_wheels {
+            // An intake behind the front wheel, leaning back, and the door's two lines.
+            let mouth = flank.1 - 0.12;
+            coach.patch(
+                g,
+                (mouth - 0.42, mouth),
+                [(2.8, 3.1), (2.5, 3.35)],
+                side,
+                off + 0.02,
+                UNDERSIDE,
+            );
+            for x in [flank.0 + 0.12, mouth - 0.5] {
+                coach.patch(g, (x, x + 0.014), [(1.6, 3.6); 2], side, off, UNDERSIDE);
+            }
+            // Slats over the front wheel, to let the air out of its arch.
+            for slat in 0..4 {
+                let x = design.axles[0].x - 0.16 + 0.09 * slat as f32;
+                coach.patch(g, (x, x + 0.04), [(1.75, 2.15); 2], side, off, UNDERSIDE);
+            }
+        }
+        // Vents across the bonnet, either side of the stripe.
+        for vent in 0..3 {
+            let x = cabin_front + 0.22 + 0.11 * vent as f32;
+            if x < nose - 0.5 {
+                coach.patch(g, (x, x + 0.045), [(0.62, 1.2); 2], side, off, UNDERSIDE);
+            }
+        }
+        // The shut line of the engine's cover.
+        let x = design.cabin[0].x - 0.1;
+        coach.patch(g, (x, x + 0.014), [(0.0, 1.9); 2], side, off, UNDERSIDE);
+        mirror(g, &frame, design, livery, side);
+        if open_wheels {
+            // The arms out to each wheel, two to a side, spread at the body.
+            for axle in &design.axles {
+                for spread in [-0.24f32, 0.24] {
+                    for y in [0.42, 0.62] {
+                        g.bar(
+                            &frame,
+                            Vec3::new(axle.x + spread, y, side * 0.2),
+                            Vec3::new(axle.x, y, side * (axle.out - axle.width + 0.02)),
+                            0.045,
+                            GRAPHITE,
+                        );
+                    }
+                }
             }
         }
     }
     for wing_design in design.wings {
         wing(g, &frame, wing_design, livery, design.body);
     }
+    g.finish(PAINT.0, PAINT.1);
     for &(from, to, top, z) in design.fins {
-        let root = top_at(design.body, (from + to) / 2.0) - 0.04;
-        g.tapered_block(
-            &frame,
-            Vec3::new(from, root, z - 0.035),
-            Vec3::new(to, lift(top), z + 0.035),
-            0.35,
+        // Swept back: its top stands behind its foot.
+        let root = smooth_section(design.body, (from + to) / 2.0).top - 0.14;
+        let ring = |from: f32, to: f32, y: f32, half: f32| {
+            [
+                Vec3::new(from, y, z - half),
+                Vec3::new(to, y, z - half * 0.4),
+                Vec3::new(to, y, z + half * 0.4),
+                Vec3::new(from, y, z + half),
+            ]
+        };
+        g.solid(
+            ring(from, to, root, 0.04),
+            ring(from, from + (to - from) * 0.45, lift(top), 0.016),
+            livery.body,
             livery.body,
         );
     }
-    stripe(g, design.body, design.stripe);
-    trim(g, &frame, design, livery, detail);
+    g.finish(CARBON.0, CARBON.1);
+    splitter(g, &coach, design);
+    let tail = coach.tail();
+    let under = smooth_section(design.body, tail + 0.3);
+    for fin in 0..5 {
+        let z = under.half_width * 0.75 * (fin as f32 / 2.0 - 1.0);
+        g.block(
+            &frame,
+            Vec3::new(tail + 0.03, under.bottom - 0.09, z - 0.012),
+            Vec3::new(tail + 0.6, under.bottom + 0.02, z + 0.012),
+            GRAPHITE,
+        );
+    }
+    // A ring of steel round each thruster's mouth.
+    g.finish(METAL.0, METAL.1);
+    for nozzle in design.nozzles {
+        turned(
+            g,
+            (detail.wheel_sides * 3 / 2).max(10),
+            &[
+                (-0.1, 1.2),
+                (0.02, 1.2),
+                (0.035, 1.14),
+                (0.03, 1.05),
+                (-0.06, 0.94),
+            ],
+            true,
+            |along, out, angle| mouth(nozzle, along, out, angle),
+            |_| STEEL,
+        );
+    }
     geometry
 }
 
-/// A body's section at `x`, between the two drawn either side of it.
-fn body_at(sections: &[Section], x: f32) -> Section {
-    let x = x.clamp(sections[0].x, sections[sections.len() - 1].x);
-    let pair = sections
-        .windows(2)
-        .find(|pair| x >= pair[0].x && x <= pair[1].x)
-        .unwrap_or(&sections[..2]);
-    let share = ((x - pair[0].x) / (pair[1].x - pair[0].x)).clamp(0.0, 1.0);
-    let mix = |a: f32, b: f32| a + (b - a) * share;
-    Section {
-        x,
-        half_width: mix(pair[0].half_width, pair[1].half_width),
-        bottom: mix(pair[0].bottom, pair[1].bottom),
-        top: mix(pair[0].top, pair[1].top),
-    }
+/// A point round a thruster's axis, `along` it behind the mouth and `out` from it, in multiples of
+/// the mouth's own size.
+fn mouth(nozzle: &Nozzle, along: f32, out: f32, angle: f32) -> Vec3 {
+    let Nozzle { at, half } = *nozzle;
+    Vec3::new(
+        at.x - along,
+        at.y + half.y * out * angle.cos(),
+        at.z + half.x * out * angle.sin(),
+    )
 }
 
-/// The parts that make a car of the drawing rather than a shape (since v1.0.0-rc.56, the user's
-/// word: "Faire bcp moins minimaliste [...] En richesse [...] davantage polygoné"): fenders over
-/// the wheels, skirts down the flanks, intakes, a splitter under the nose, a diffuser under the
-/// tail, vents on the bonnet, panel lines, mirrors and the thrusters' housings. Drawn at every
-/// level, so the car is the same size whatever the level.
-fn trim(g: &mut Geometry, frame: &Frame, design: &Design, livery: &Livery, detail: Detail) {
-    let body = design.body;
-    let tail = body[0].x;
-    let nose = body[body.len() - 1].x;
-    let open_wheels = livery.model == CarModel::Nova;
-    let [front, rear] = design.axles;
-
-    // Fenders: an arch over each wheel, the paint on top, graphite on its edge.
-    if !open_wheels {
-        let steps = (detail.wheel_sides / 2).max(5);
-        for axle in &design.axles {
-            let center = Vec2::new(axle.x, WHEEL_CLEARANCE + axle.radius);
-            let (outer_radius, lip) = (axle.radius + 0.12, 0.05);
-            for side in [-1.0f32, 1.0] {
-                let z_out = side * (axle.out + 0.03);
-                let z_in = side * (axle.out - axle.width - 0.02);
-                let point = |step: usize, radius: f32| {
-                    let angle = -1.35 + 2.7 * step as f32 / steps as f32;
-                    center + Vec2::new(angle.sin(), angle.cos()) * radius
-                };
-                let inside = Vec3::new(center.x, center.y, z_in);
-                for step in 0..steps {
-                    let (a, b) = (point(step, outer_radius), point(step + 1, outer_radius));
-                    g.quad_facing_away(
-                        [
-                            Vec3::new(a.x, a.y, z_in),
-                            Vec3::new(b.x, b.y, z_in),
-                            Vec3::new(b.x, b.y, z_out),
-                            Vec3::new(a.x, a.y, z_out),
-                        ],
-                        inside,
-                        livery.body,
-                    );
-                    let (c, d) = (
-                        point(step, outer_radius - lip),
-                        point(step + 1, outer_radius - lip),
-                    );
-                    g.quad(
-                        [
-                            Vec3::new(a.x, a.y, z_out),
-                            Vec3::new(b.x, b.y, z_out),
-                            Vec3::new(d.x, d.y, z_out),
-                            Vec3::new(c.x, c.y, z_out),
-                        ],
-                        Vec3::Z * side,
-                        GRAPHITE,
-                    );
-                }
-            }
-        }
-    }
-
-    // Skirts down the flanks between the wheels, and an intake behind each front wheel.
-    let skirt_from = rear.x + rear.radius + 0.15;
-    let skirt_to = front.x - front.radius - 0.15;
-    if !open_wheels && skirt_to - skirt_from > 0.4 {
-        let middle = body_at(body, (skirt_from + skirt_to) / 2.0);
-        let out = ring(&middle)[3].x + 0.05;
-        for side in [-1.0f32, 1.0] {
-            let (near, far) = (side * (out - 0.12), side * out);
-            g.block(
-                frame,
-                Vec3::new(skirt_from, middle.bottom - 0.02, near.min(far)),
-                Vec3::new(skirt_to, middle.bottom + 0.1, near.max(far)),
-                GRAPHITE,
-            );
-        }
-        let intake_x = skirt_to - 0.45;
-        let at = body_at(body, intake_x);
-        let widest = ring(&at)[2];
-        for side in [-1.0f32, 1.0] {
-            let z = side * (widest.x - 0.01);
-            g.block(
-                frame,
-                Vec3::new(intake_x - 0.22, widest.y - 0.1, z.min(z + side * 0.03)),
-                Vec3::new(intake_x + 0.22, widest.y + 0.04, z.max(z + side * 0.03)),
-                UNDERSIDE,
-            );
-            for slat in 0..3 {
-                let x = intake_x - 0.14 + 0.14 * slat as f32;
-                let z = side * (widest.x + 0.025);
-                g.block(
-                    frame,
-                    Vec3::new(x - 0.015, widest.y - 0.1, z.min(z - side * 0.02)),
-                    Vec3::new(x + 0.015, widest.y + 0.04, z.max(z - side * 0.02)),
-                    GRAPHITE,
-                );
-            }
-        }
-    }
-
-    // A splitter under the nose and a diffuser's fins under the tail.
-    let lip_at = body_at(body, nose - 0.75);
-    g.block(
+/// A mirror on its stalk, at one of the cabin's front corners.
+fn mirror(g: &mut Geometry, frame: &Frame, design: &Design, livery: &Livery, side: f32) {
+    let pillar = design.cabin[design.cabin.len() - 2];
+    let y = smooth_section(design.body, pillar.x).top + 0.08;
+    let (root, tip) = (
+        side * (pillar.half_width * 0.85),
+        side * (pillar.half_width + 0.18),
+    );
+    g.bar(
         frame,
-        Vec3::new(nose - 0.95, lip_at.bottom - 0.04, -lip_at.half_width * 1.02),
-        Vec3::new(nose - 0.3, lip_at.bottom + 0.01, lip_at.half_width * 1.02),
+        Vec3::new(pillar.x + 0.04, y - 0.02, root),
+        Vec3::new(pillar.x, y + 0.02, tip),
+        0.026,
         GRAPHITE,
     );
-    let diffuser = body_at(body, tail + 0.3);
-    for fin in 0..5 {
-        let z = diffuser.half_width * 0.75 * (fin as f32 / 2.0 - 1.0);
-        g.block(
-            frame,
-            Vec3::new(tail + 0.03, diffuser.bottom - 0.09, z - 0.015),
-            Vec3::new(tail + 0.6, diffuser.bottom + 0.02, z + 0.015),
-            GRAPHITE,
-        );
-    }
+    g.bevelled_block(
+        frame,
+        Vec3::new(pillar.x - 0.05, y - 0.02, tip),
+        Vec3::new(pillar.x + 0.07, y + 0.08, tip + side * 0.15),
+        0.025,
+        livery.body,
+    );
+}
 
-    // Vents across the bonnet and panel lines across the deck, before and behind the cabin.
-    let cabin_front = design.cabin[design.cabin.len() - 1].x;
-    let cabin_back = design.cabin[0].x;
-    for vent in 0..3 {
-        let x = cabin_front + 0.3 + 0.13 * vent as f32;
-        if x > nose - 0.5 {
-            break;
-        }
-        let at = body_at(body, x);
-        let half = at.half_width * 0.32;
-        g.bar(
-            frame,
-            Vec3::new(x, at.top + 0.012, -half),
-            Vec3::new(x, at.top + 0.012, half),
-            0.035,
-            UNDERSIDE,
-        );
-    }
-    for x in [cabin_back - 0.12, cabin_front + 0.08, tail + 0.3] {
-        if x <= tail || x >= nose - 0.3 {
-            continue;
-        }
-        let at = body_at(body, x);
-        let shoulder = ring(&at)[1];
-        let lift = 0.008;
-        g.bar(
-            frame,
-            Vec3::new(x, shoulder.y + lift, -shoulder.x),
-            Vec3::new(x, at.top + lift, 0.0),
-            0.018,
-            UNDERSIDE,
-        );
-        g.bar(
-            frame,
-            Vec3::new(x, at.top + lift, 0.0),
-            Vec3::new(x, shoulder.y + lift, shoulder.x),
-            0.018,
-            UNDERSIDE,
-        );
-    }
-
-    // Mirrors on stalks at the cabin's front corners.
-    let pillar = design.cabin[design.cabin.len() - 2];
-    let base = body_at(body, pillar.x);
-    for side in [-1.0f32, 1.0] {
-        let root = side * (pillar.half_width * 0.9);
-        let tip = side * (pillar.half_width + 0.2);
-        let y = base.top + 0.06;
-        g.bar(
-            frame,
-            Vec3::new(pillar.x, y, root),
-            Vec3::new(pillar.x, y, tip),
-            0.03,
-            GRAPHITE,
-        );
-        g.block(
-            frame,
-            Vec3::new(pillar.x - 0.1, y - 0.02, tip.min(tip + side * 0.1)),
-            Vec3::new(pillar.x + 0.02, y + 0.09, tip.max(tip + side * 0.1)),
-            livery.body,
-        );
-    }
-
-    // A housing round each thruster's mouth.
-    for nozzle in design.nozzles {
-        let Nozzle { at, half } = *nozzle;
-        let (x0, x1) = (at.x + 0.01, at.x + 0.09);
-        let rim = 0.04;
-        for (y0, y1, z0, z1) in [
-            (
-                at.y + half.y,
-                at.y + half.y + rim,
-                at.z - half.x - rim,
-                at.z + half.x + rim,
-            ),
-            (
-                at.y - half.y - rim,
-                at.y - half.y,
-                at.z - half.x - rim,
-                at.z + half.x + rim,
-            ),
-            (
-                at.y - half.y,
-                at.y + half.y,
-                at.z - half.x - rim,
-                at.z - half.x,
-            ),
-            (
-                at.y - half.y,
-                at.y + half.y,
-                at.z + half.x,
-                at.z + half.x + rim,
-            ),
-        ] {
-            g.block(
-                frame,
-                Vec3::new(x0, y0, z0),
-                Vec3::new(x1, y1, z1),
-                GRAPHITE,
-            );
-        }
+/// The blade under the nose, a little wider than it.
+fn splitter(g: &mut Geometry, coach: &Coach, design: &Design) {
+    const PIECES: usize = 8;
+    let (from, to) = (coach.nose() - 0.8, coach.nose() - 0.06);
+    let from = from.max(design.axles[0].x + design.axles[0].radius + 0.1);
+    let edge = |index: usize| {
+        let x = from + (to - from) * index as f32 / PIECES as f32;
+        let half = coach.at(x, FOOT, 1.0).z + 0.05;
+        (x, half, smooth_section(design.body, x).bottom)
+    };
+    for piece in 0..PIECES {
+        let ((x0, half0, y0), (x1, half1, y1)) = (edge(piece), edge(piece + 1));
+        let ring = |lift: f32| {
+            [
+                Vec3::new(x0, y0 + lift, -half0),
+                Vec3::new(x1, y1 + lift, -half1),
+                Vec3::new(x1, y1 + lift, half1),
+                Vec3::new(x0, y0 + lift, half0),
+            ]
+        };
+        g.solid(ring(-0.035), ring(0.005), GRAPHITE, GRAPHITE);
     }
 }
 
@@ -1071,22 +779,93 @@ pub fn wheels_geometry(livery: &Livery, detail: Detail) -> Geometry {
     }
     let mut geometry = Geometry::default();
     for axle in &livery.model.design().axles {
-        wheels(&mut geometry, axle, detail.wheel_sides);
+        for side in [-1.0f32, 1.0] {
+            wheel(&mut geometry, axle, side, detail);
+        }
     }
     geometry
 }
 
-/// The ring of neon round each wheel's hub, on its outer face, drawn unlit and brighter than
+/// One wheel: a tire with rounded shoulders, a deep rim, five pairs of spokes and a hub.
+fn wheel(g: &mut Geometry, axle: &Axle, side: f32, detail: Detail) {
+    let (radius, width) = (axle.radius, axle.width);
+    let sides = (detail.wheel_sides * 2).max(14);
+    // Along the axle from the wheel's inner face outward, and out from the axle.
+    let place = |along: f32, out: f32, angle: f32| {
+        Vec3::new(
+            axle.x + out * radius * angle.sin(),
+            WHEEL_CLEARANCE + radius + out * radius * angle.cos(),
+            side * (axle.out - width + along * width),
+        )
+    };
+    g.finish(RUBBER.0, RUBBER.1);
+    turned(
+        g,
+        sides,
+        &[
+            (0.0, 0.0),
+            (0.0, 0.86),
+            (0.05, 0.96),
+            (0.18, 1.0),
+            (0.82, 1.0),
+            (0.95, 0.96),
+            (1.0, 0.87),
+            (0.98, 0.76),
+        ],
+        false,
+        place,
+        |_| TIRE,
+    );
+    g.finish(METAL.0, METAL.1);
+    turned(
+        g,
+        sides,
+        &[(0.98, 0.76), (0.99, 0.72), (0.9, 0.69), (0.45, 0.66)],
+        true,
+        place,
+        |_| RIM,
+    );
+    g.finish(CARBON.0, CARBON.1);
+    turned(g, sides, &[(0.45, 0.66), (0.4, 0.0)], true, place, |_| {
+        GRAPHITE
+    });
+    g.finish(METAL.0, METAL.1);
+    for spoke in 0..10 {
+        // In pairs, meeting at the hub.
+        let pair = (spoke / 2) as f32 / 5.0 * TAU;
+        let lean = if spoke % 2 == 0 { -0.17 } else { 0.17 };
+        let ring = |along: f32, half: f32| {
+            let (hub, rim) = (pair + lean * 0.6, pair + lean);
+            [
+                place(along - 0.05, 0.1, hub - half * 4.0),
+                place(along - 0.05, 0.1, hub + half * 4.0),
+                place(along + 0.12, 0.7, rim + half),
+                place(along + 0.12, 0.7, rim - half),
+            ]
+        };
+        g.solid(ring(0.55, 0.06), ring(0.78, 0.04), RIM, RIM);
+    }
+    turned(
+        g,
+        10,
+        &[(0.5, 0.17), (0.84, 0.16), (0.9, 0.1), (0.9, 0.0)],
+        true,
+        place,
+        |_| STEEL,
+    );
+}
+
+/// The ring of neon round each wheel's rim, on its outer face, drawn unlit and brighter than
 /// white; it goes with the wheels, not with the body.
 pub fn wheel_lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
-    let sides = detail.wheel_sides;
+    let sides = (detail.wheel_sides * 2).max(14);
     let accent = Color::LinearRgba(livery.accent);
     let mut geometry = Geometry::default();
     for side in [-1.0f32, 1.0] {
         for axle in &livery.model.design().axles {
-            let z = side * (axle.out + 0.012);
-            let outer = wheel_ring(axle, z, axle.radius * 0.86, sides);
-            let inner = wheel_ring(axle, z, axle.radius * 0.68, sides);
+            let z = side * (axle.out + 0.006);
+            let outer = wheel_ring(axle, z, axle.radius * 0.84, sides);
+            let inner = wheel_ring(axle, z, axle.radius * 0.76, sides);
             let center = Vec3::new(axle.x, WHEEL_CLEARANCE + axle.radius, 0.0);
             for index in 0..sides {
                 let next = (index + 1) % sides;
@@ -1101,34 +880,22 @@ pub fn wheel_lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
     geometry
 }
 
-/// A thruster's glowing mouth, just behind the tail it sits in.
-fn nozzle_light(geometry: &mut Geometry, frame: &Frame, nozzle: &Nozzle) {
-    let Nozzle { at, half } = *nozzle;
-    geometry.block(
-        frame,
-        Vec3::new(at.x - 0.02, at.y - half.y, at.z - half.x),
-        Vec3::new(at.x + 0.03, at.y + half.y, at.z + half.x),
-        Color::LinearRgba(THRUSTER),
+/// A thruster's glowing mouth, set in its ring: white hot in the middle, blue at its edge.
+fn nozzle_light(g: &mut Geometry, nozzle: &Nozzle) {
+    const HEAT: [LinearRgba; 4] = [
+        LinearRgba::new(0.08, 0.3, 1.5, 1.0),
+        LinearRgba::new(0.3, 0.8, 2.6, 1.0),
+        THRUSTER,
+        LinearRgba::new(3.2, 3.5, 3.8, 1.0),
+    ];
+    turned(
+        g,
+        20,
+        &[(0.015, 0.98), (0.01, 0.7), (0.005, 0.4), (0.0, 0.0)],
+        true,
+        |along, out, angle| mouth(nozzle, along, out, angle),
+        |step| Color::LinearRgba(HEAT[step]),
     );
-}
-
-/// A neon line through `points`.
-fn neon(geometry: &mut Geometry, frame: &Frame, points: &[Vec3], width: f32, color: Color) {
-    for pair in points.windows(2) {
-        geometry.bar(frame, pair[0], pair[1], width, color);
-    }
-}
-
-/// The line along the widest point of a body, on one side, from its tail toward its nose, leaving
-/// out its last `skip` sections.
-fn widest_line(sections: &[Section], side: f32, skip: usize) -> Vec<Vec3> {
-    sections[..sections.len() - skip]
-        .iter()
-        .map(|section| {
-            let widest = ring(section)[2];
-            Vec3::new(section.x, widest.y, side * (widest.x + 0.01))
-        })
-        .collect()
 }
 
 /// The parts of the body that shine by themselves: the thrusters' insides, the neon line along
@@ -1139,44 +906,44 @@ pub fn lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
         return mule::lights(livery, detail);
     }
     let design = livery.model.design();
+    let coach = Coach::new(design, livery.model == CarModel::Nova);
     let mut geometry = Geometry::default();
     let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
     let accent = Color::LinearRgba(livery.accent);
     let g = &mut geometry;
     for nozzle in design.nozzles {
-        nozzle_light(g, &frame, nozzle);
+        nozzle_light(g, nozzle);
     }
+    let off = 0.014 + 0.02 / (1 + detail.car_refine) as f32;
+    let (tail, nose) = (coach.tail(), coach.nose());
+    let [_, flank, _] = clear_of_wheels(design, &coach);
+    let end = smooth_section(design.body, tail);
+    let tail_y = end.bottom + 0.84 * (end.top - end.bottom);
     for side in [-1.0f32, 1.0] {
-        neon(g, &frame, &widest_line(design.body, side, 1), 0.045, accent);
-    }
-    // Headlights in slits either side of the nose, tail lights across the tail.
-    let body = design.body;
-    let nose = body[body.len() - 1].x;
-    let head = body_at(body, nose - 0.45);
-    let head_point = ring(&head)[1].lerp(ring(&head)[2], 0.5);
-    let tail = body_at(body, body[0].x + 0.02);
-    let tail_y = tail.bottom + 0.72 * (tail.top - tail.bottom);
-    for side in [-1.0f32, 1.0] {
-        g.bar(
-            &frame,
-            Vec3::new(
-                nose - 0.62,
-                head_point.y,
-                side * (head_point.x * 0.92 + 0.01),
-            ),
-            Vec3::new(
-                nose - 0.3,
-                head_point.y - 0.02,
-                side * (head_point.x * 0.6 + 0.01),
-            ),
-            0.035,
-            Color::LinearRgba(HEADLIGHT),
+        coach.patch(g, flank, [(3.54, 3.64); 2], side, off, accent);
+        // A headlight raked along the nose, a daylight line under it, and the tail's lamp.
+        let headlight = Color::LinearRgba(HEADLIGHT);
+        coach.patch(
+            g,
+            (nose - 0.72, nose - 0.34),
+            [(1.85, 2.15), (1.75, 1.9)],
+            side,
+            off,
+            headlight,
+        );
+        coach.patch(
+            g,
+            (nose - 0.6, nose - 0.2),
+            [(2.9, 3.0); 2],
+            side,
+            off,
+            accent,
         );
         g.bar(
             &frame,
-            Vec3::new(tail.x - 0.025, tail_y, side * tail.half_width * 0.25),
-            Vec3::new(tail.x - 0.025, tail_y, side * tail.half_width * 0.85),
-            0.04,
+            Vec3::new(tail - 0.012, tail_y, side * end.half_width * 0.12),
+            Vec3::new(tail - 0.012, tail_y, side * end.half_width * 0.86),
+            0.045,
             Color::LinearRgba(TAIL_LIGHT),
         );
     }
@@ -1258,7 +1025,7 @@ pub fn under_glow_geometry(livery: &Livery) -> Geometry {
 }
 
 /// How much of a livery's neon the light under the car is at its brightest, just outside the hull.
-const GLOW: f32 = 0.1;
+const GLOW: f32 = 0.06;
 
 /// The shadow under the car: a dark oval, darkest under the middle of the hull and fading out by
 /// the hull's edge, laid over the road with its own transparency (see `race.rs`). The moon casts
@@ -1281,29 +1048,33 @@ pub fn shadow_geometry() -> Geometry {
 /// How dark the shadow is at its darkest, from 0 to 1.
 const SHADOW: f32 = 0.7;
 
-/// One thruster's flame, one meter long and pointing back from the origin, its mouth a unit square
-/// either side of it: the entity it hangs from stands at the nozzle, scales it across to the
-/// nozzle's size and along `x` to the length the speed calls for (see [`flame_scale`]). Its color
-/// fades from the mouth to nothing at the tip, and it is added to what is behind it.
+/// One thruster's flame, one meter long and pointing back from the origin, its mouth a circle
+/// of radius one: the entity it hangs from stands at the nozzle, scales it across to the nozzle's
+/// size and along `x` to the length the speed calls for (see [`flame_scale`]). A sheath of blue
+/// round a white core, fading to nothing at the tip, added to what is behind it.
 pub fn flame_geometry() -> Geometry {
     let mut geometry = Geometry::default();
-    let base = Color::LinearRgba(FLAME);
-    let tip_color = Color::LinearRgba(LinearRgba::BLACK);
-    let tip = -Vec3::X;
-    let corners = [
-        Vec3::new(0.0, -1.0, -1.0),
-        Vec3::new(0.0, -1.0, 1.0),
-        Vec3::new(0.0, 1.0, 1.0),
-        Vec3::new(0.0, 1.0, -1.0),
+    let sheath: [(f32, f32); 6] = [
+        (0.0, 0.92),
+        (0.12, 1.0),
+        (0.35, 0.82),
+        (0.6, 0.55),
+        (0.82, 0.28),
+        (1.0, 0.0),
     ];
-    let inside = -Vec3::X * 0.3;
-    for face in 0..4 {
-        let a = corners[face];
-        let b = corners[(face + 1) % 4];
-        geometry.quad_facing_away_shaded(
-            [a, b, tip, tip],
-            inside,
-            [base, base, tip_color, tip_color],
+    let core: [(f32, f32); 4] = [(0.0, 0.6), (0.2, 0.5), (0.42, 0.24), (0.62, 0.0)];
+    for (profile, color) in [(&sheath[..], FLAME), (&core[..], FLAME_CORE)] {
+        let last = profile[profile.len() - 1].0;
+        turned(
+            &mut geometry,
+            16,
+            profile,
+            false,
+            |along, out, angle| Vec3::new(-along, out * angle.cos(), out * angle.sin()),
+            |step| {
+                let left = 1.0 - profile[step].0 / last;
+                Color::LinearRgba((color * left.powf(1.3)).with_alpha(1.0))
+            },
         );
     }
     geometry
@@ -1357,7 +1128,7 @@ mod tests {
                 bounds(&wheels_geometry(&livery(model), Detail::STANDARD));
             let (min, max) = (hull_min.min(wheels_min), hull_max.max(wheels_max));
             assert!(max.x > 2.1 && max.x < 2.75, "{model:?} {max}");
-            assert!(min.x > -2.3, "{model:?} {min}");
+            assert!(min.x > -2.36, "{model:?} {min}");
             assert!(max.z < 1.65 && min.z > -1.65, "{model:?} {min} {max}");
             assert!(
                 min.y > 0.2,
@@ -1365,9 +1136,9 @@ mod tests {
             );
             // Stretched since v0.1.23: taller, not flat.
             assert!(max.y > 1.3 && max.y < 1.65, "{model:?} {max}");
-            // The tip of the nose is on the middle of the car.
+            // The front of the nose is on the middle of the car, blunt on the Titan.
             let tip = hull.positions().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
-            assert!(tip.z.abs() < 0.1, "{model:?} {tip}");
+            assert!(tip.z.abs() < 0.4, "{model:?} {tip}");
         }
     }
 
@@ -1384,6 +1155,24 @@ mod tests {
         }
     }
 
+    /// The skin of every car is turned outward, so none of it is missing from any side.
+    #[test]
+    fn every_skin_faces_outward() {
+        for model in CarModel::ALL {
+            let mut skin = Geometry::default();
+            Coach::new(model.design(), model == CarModel::Nova).cabin(
+                &mut skin,
+                PAINTS[0].1,
+                false,
+                Detail::STANDARD,
+            );
+            for (at, normal) in skin.positions().zip(skin.normals()) {
+                let out = Vec3::new(0.0, normal.y.max(0.0), at.z * normal.z);
+                assert!(out.y + out.z > 0.0, "{model:?} {at} {normal}");
+            }
+        }
+    }
+
     #[test]
     fn every_car_stays_light_to_draw() {
         for model in CarModel::ALL {
@@ -1395,9 +1184,9 @@ mod tests {
                 + under_glow_geometry(&livery).triangles()
                 + shadow_geometry().triangles()
                 + flame_geometry().triangles() * nozzles(model).len();
-            // Since v1.0.0-rc.56 a richer car: some tens of thousands for a full grid of eight,
-            // against the hundreds of thousands of a circuit and its city.
-            assert!(triangles < 5000, "{model:?} {triangles}");
+            // Since v1.0.0-rc.76 smooth all over: about a hundred thousand for a full grid of eight,
+            // less than the same version took off the hall.
+            assert!(triangles < 15000, "{model:?} {triangles}");
         }
     }
 
@@ -1422,7 +1211,7 @@ mod tests {
                 coarse < standard && standard < fine,
                 "{model:?} {coarse} {standard} {fine}"
             );
-            assert!(fine < 12000, "{model:?} {fine}");
+            assert!(fine < 32000, "{model:?} {fine}");
             // The same size whatever the level: a coarse car is no smaller a target to see.
             let (low_min, low_max) = bounds(&hull_geometry(&livery, Detail::VERY_LOW));
             let (high_min, high_max) = bounds(&hull_geometry(&livery, Detail::ULTRA));

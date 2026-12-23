@@ -14,25 +14,31 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use racing_sim::track::Track;
+use racing_sim::track::{Track, TrackPoint};
 
 use super::{
-    MARKING, MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, girders, markings, on_road,
-    road, start_line, underside, walls,
+    MARKING, MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_segment, girders,
+    markings, on_road, road, start_line, straight, underside,
 };
+use crate::ambience::{AIR, AIR_DENSITY};
 use crate::dice::Dice;
 use crate::geometry::{Frame, Geometry};
+use crate::polish::{HallLamps, Polish, PolishUniform, Polished};
 use crate::world;
 
-const ROAD: Color = Color::srgb(0.42, 0.435, 0.46);
-const FLOOR: Color = Color::srgb(0.5, 0.515, 0.54);
-const PANEL: Color = Color::srgb(0.83, 0.845, 0.86);
-const CONCRETE: Color = Color::srgb(0.6, 0.61, 0.62);
-const DARK: Color = Color::srgb(0.16, 0.17, 0.19);
+const ROAD: Color = Color::srgb(0.46, 0.5, 0.58);
+const FLOOR: Color = Color::srgb(0.4, 0.44, 0.5);
+const PANEL: Color = Color::srgb(0.72, 0.77, 0.83);
+const CEILING: Color = Color::srgb(0.34, 0.38, 0.44);
+const CONCRETE: Color = Color::srgb(0.5, 0.53, 0.57);
+const STEEL: Color = Color::srgb(0.27, 0.31, 0.37);
+const DARK: Color = Color::srgb(0.1, 0.11, 0.135);
 const ORANGE: Color = Color::srgb(0.95, 0.42, 0.06);
 const WHITE: Color = Color::srgb(0.93, 0.94, 0.95);
 /// What glows: the ceiling's lamps and the windows of the observation rooms.
-const LAMP: Color = Color::srgb(0.97, 0.985, 1.0);
+const LAMP: Color = Color::linear_rgb(1.35, 1.42, 1.5);
+/// The lines of light up the walls.
+const COVE: Color = Color::linear_rgb(0.5, 1.15, 1.6);
 /// A plate's face, and the neon that lines it (since v1.0.0-rc.71).
 const PLATE: Color = Color::srgb(0.1, 0.22, 0.42);
 const PLATE_NEON: Color = Color::srgb(0.2, 0.85, 1.0);
@@ -47,77 +53,156 @@ const DEPTH: f32 = 8.0;
 const CLEARANCE: f32 = 72.0;
 /// The side of one of the hall's wall panels.
 const CELL: f32 = 16.0;
+/// The lamps of the ceiling: how far from the hall's wall a row starts, how long a lamp is and how
+/// far from one to the next (`polish.wgsl` has the last two as well).
+const LAMPS_FROM: f32 = 12.0;
+const LAMP_LONG: f32 = 24.0;
+const LAMP_EVERY: f32 = 40.0;
 /// The gantries: how far apart along the lap, and how high over the road.
 const GANTRY_EVERY: f32 = 250.0;
 const GANTRY_HEIGHT: f32 = 17.0;
 
+/// The side of the squares of ground the hall is cut into, so only those in sight are drawn, in
+/// meters.
+const PIECE: f32 = 200.0;
+
 /// Builds the circuit and the hall around it, every entity marked with `marker`, and answers how
-/// many triangles that took.
+/// many triangles that took, and where its lamps hang, for the cars to mirror.
 pub(super) fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    polished: &mut Assets<Polished>,
     images: &mut Assets<Image>,
     track: &Track,
     marker: impl Component + Clone,
-) -> usize {
+) -> (usize, HallLamps) {
     let hall = build(track);
+    let lamps = hall.lamps;
     let triangles = [
+        &hall.road,
         &hall.gridded,
         &hall.ground,
         &hall.panels,
         &hall.plain,
         &hall.neon,
+        &hall.glow,
     ]
     .iter()
     .map(|part| part.triangles())
     .sum();
-    let grid = materials.add(matte(Some(images.add(grid_texture()))));
-    let panel = materials.add(matte(Some(images.add(panel_texture()))));
-    let plain = materials.add(matte(None));
+    let grid = Some(images.add(grid_texture()));
+    let mut add = |look| polished.add(look);
+    let road = add(surface(
+        Some(images.add(road_texture())),
+        &ROAD_POLISH,
+        lamps,
+    ));
+    let blocks = add(surface(grid.clone(), &BLOCK_POLISH, lamps));
+    let floor = add(surface(grid, &FLOOR_POLISH, lamps));
+    let panel = add(surface(
+        Some(images.add(panel_texture())),
+        &PANEL_POLISH,
+        lamps,
+    ));
+    let plain = add(surface(None, &PLAIN_POLISH, lamps));
     let neon = materials.add(StandardMaterial {
         unlit: true,
         ..default()
     });
-    commands.spawn((
-        marker.clone(),
-        Mesh3d(meshes.add(hall.gridded.into_tiled_mesh(TILE))),
-        MeshMaterial3d(grid.clone()),
-    ));
-    commands.spawn((
-        marker.clone(),
-        Mesh3d(meshes.add(hall.plain.into_mesh())),
-        MeshMaterial3d(plain),
-    ));
+    let glow = materials.add(StandardMaterial {
+        unlit: true,
+        alpha_mode: AlphaMode::Add,
+        ..default()
+    });
     // The hall itself casts no shadow: the light comes from above its ceiling.
-    commands.spawn((
-        marker.clone(),
-        Mesh3d(meshes.add(hall.ground.into_tiled_mesh(TILE))),
-        MeshMaterial3d(grid),
-        NotShadowCaster,
-    ));
-    commands.spawn((
-        marker.clone(),
-        Mesh3d(meshes.add(hall.panels.into_tiled_mesh(TILE))),
-        MeshMaterial3d(panel),
-        NotShadowCaster,
-    ));
-    commands.spawn((
-        marker,
-        Mesh3d(meshes.add(hall.neon.into_mesh())),
-        MeshMaterial3d(neon),
-        NotShadowCaster,
-    ));
-    triangles
+    for (part, material, tiled, shadow) in [
+        (hall.road, road, true, true),
+        (hall.gridded, blocks, true, true),
+        (hall.plain, plain, false, true),
+        (hall.ground, floor, true, false),
+        (hall.panels, panel, true, false),
+    ] {
+        for piece in part.split(PIECE) {
+            let mesh = if tiled {
+                piece.into_tiled_mesh(TILE)
+            } else {
+                piece.into_finished_mesh()
+            };
+            let mut entity = commands.spawn((
+                marker.clone(),
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(material.clone()),
+            ));
+            if !shadow {
+                entity.insert(NotShadowCaster);
+            }
+        }
+    }
+    for (part, material) in [(hall.neon, neon), (hall.glow, glow)] {
+        for piece in part.split(PIECE) {
+            commands.spawn((
+                marker.clone(),
+                Mesh3d(meshes.add(piece.into_mesh())),
+                MeshMaterial3d(material.clone()),
+                NotShadowCaster,
+            ));
+        }
+    }
+    (triangles, lamps)
 }
 
-/// A painted surface of the hall, under `texture` if it has one.
-fn matte(texture: Option<Handle<Image>>) -> StandardMaterial {
-    StandardMaterial {
-        base_color_texture: texture,
-        perceptual_roughness: 0.85,
-        reflectance: 0.25,
-        ..default()
+/// How a surface of the hall is polished: how rough it is, how strongly it mirrors the lamps, and
+/// how much its slabs differ from one another.
+struct Finish {
+    rough: f32,
+    mirror: f32,
+    slabs: f32,
+}
+
+const ROAD_POLISH: Finish = Finish {
+    rough: 0.24,
+    mirror: 1.0,
+    slabs: 0.22,
+};
+const FLOOR_POLISH: Finish = Finish {
+    rough: 0.5,
+    mirror: 0.8,
+    slabs: 0.2,
+};
+const BLOCK_POLISH: Finish = Finish {
+    rough: 0.55,
+    mirror: 0.8,
+    slabs: 0.0,
+};
+const PANEL_POLISH: Finish = Finish {
+    rough: 0.6,
+    mirror: 0.6,
+    slabs: 0.0,
+};
+const PLAIN_POLISH: Finish = Finish {
+    rough: 0.45,
+    mirror: 0.9,
+    slabs: 0.0,
+};
+
+/// A surface of the hall, under `texture` if it has one.
+fn surface(texture: Option<Handle<Image>>, finish: &Finish, lamps: HallLamps) -> Polished {
+    let air = AIR.to_linear();
+    Polished {
+        base: StandardMaterial {
+            base_color_texture: texture,
+            perceptual_roughness: finish.rough,
+            reflectance: 0.15,
+            ..default()
+        },
+        extension: Polish {
+            uniform: PolishUniform {
+                lamps: lamps.0,
+                surface: Vec4::new(finish.mirror, 0.0, finish.slabs, 1.0),
+                air: Vec4::new(air.red, air.green, air.blue, AIR_DENSITY),
+            },
+        },
     }
 }
 
@@ -125,9 +210,9 @@ fn matte(texture: Option<Handle<Image>>) -> StandardMaterial {
 /// before a race needs them (see `warm_up.rs`).
 pub fn sample(
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut Assets<Polished>,
     images: &mut Assets<Image>,
-) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+) -> (Handle<Mesh>, Handle<Polished>) {
     let mut square = Geometry::default();
     square.quad_facing_up(
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| Vec3::new(x, 0.1, z)),
@@ -135,37 +220,40 @@ pub fn sample(
     );
     (
         meshes.add(square.into_tiled_mesh(TILE)),
-        materials.add(matte(Some(images.add(grid_texture())))),
+        materials.add(surface(
+            Some(images.add(road_texture())),
+            &ROAD_POLISH,
+            HallLamps::default(),
+        )),
     )
 }
 
-/// The hall split by material: gridded solids that cast shadows, the gridded floor, the panels of
-/// the walls and the ceiling, plain painted surfaces, and what glows.
+/// The hall split by material: the road, gridded solids that cast shadows, the gridded floor, the
+/// panels of the walls and the ceiling, plain painted surfaces, what glows, and the light it
+/// throws on the road.
 #[derive(Default)]
 struct Hall {
+    road: Geometry,
     gridded: Geometry,
     ground: Geometry,
     panels: Geometry,
     plain: Geometry,
     neon: Geometry,
+    glow: Geometry,
+    lamps: HallLamps,
 }
 
 fn build(track: &Track) -> Hall {
     let mut hall = Hall::default();
-    // Light added to a bright road would not show: what throws it goes nowhere.
-    let mut glow = Geometry::default();
-    road(&mut hall.gridded, track, ROAD);
+    road(&mut hall.road, track, ROAD);
     underside(&mut hall.plain, track);
-    walls(&mut hall.plain, &mut hall.neon, track, |distance| {
-        let striped = (distance / CELL) as usize % 4 == 3;
-        (false, if striped { WHITE } else { ORANGE })
-    });
+    barriers(&mut hall, track);
     start_line(&mut hall.plain, track);
     markings::edge_lines(&mut hall.plain, track);
     markings::grid_boxes(&mut hall.plain, track);
-    markings::pads(&mut hall.neon, &mut glow, track);
-    markings::gap_lips(&mut hall.plain, &mut hall.neon, &mut glow, track);
-    markings::checkpoints(&mut hall.neon, &mut glow, track);
+    markings::pads(&mut hall.neon, &mut hall.glow, track);
+    markings::gap_lips(&mut hall.plain, &mut hall.neon, &mut hall.glow, track);
+    markings::checkpoints(&mut hall.neon, &mut hall.glow, track);
     girders::girders(&mut hall.plain, &mut hall.neon, track);
     measures(&mut hall.plain, track);
     gantries(&mut hall, track);
@@ -176,6 +264,96 @@ fn build(track: &Track) -> Hall {
     shell(&mut hall, &room);
     blocks(&mut hall.gridded, track, &room);
     hall
+}
+
+/// What holds a car in: a barrier with its edges cut off, orange and white, a line of light along
+/// its foot in the color of its zone and the light it throws on the road. It stands where every
+/// circuit's wall stands, as high, so what is seen is what is hit.
+fn barriers(hall: &mut Hall, track: &Track) {
+    const CUT: f32 = 0.14;
+    const FOOT: f32 = 0.2;
+    const LIGHT: f32 = 0.34;
+    const REACH: f32 = 6.0;
+    let (tall, thick) = (WALL_HEIGHT, WALL_THICKNESS);
+    let striped = |distance: f32| (distance / CELL) as usize % 4 == 3;
+    for side in [1.0f32, -1.0] {
+        let mut piece = |from: f32, run: &[TrackPoint]| {
+            let (Some(a), Some(b)) = (run.first(), run.last()) else {
+                return;
+            };
+            let paint = if striped(from) { WHITE } else { ORANGE };
+            let at = |point: &TrackPoint, out: f32, height: f32| {
+                let edge = side * point.half_width;
+                let base = track.height_beside(point, edge);
+                world::position(beside(*point, edge + side * out), base + height)
+            };
+            let inside = (at(a, thick / 2.0, tall / 2.0) + at(b, thick / 2.0, tall / 2.0)) / 2.0;
+            let light = crate::palette::zone_neon(track, from).to_linear();
+            for (glows, (out, height), (next_out, next_height), color) in [
+                (false, (0.0, 0.0), (0.0, FOOT), DARK),
+                (
+                    true,
+                    (0.0, FOOT),
+                    (0.0, LIGHT),
+                    Color::LinearRgba(light * 2.0),
+                ),
+                (false, (0.0, LIGHT), (0.0, tall - CUT), paint),
+                (false, (0.0, tall - CUT), (CUT, tall), WHITE),
+                (false, (CUT, tall), (thick - CUT, tall), DARK),
+                (false, (thick - CUT, tall), (thick, tall - CUT), WHITE),
+                (false, (thick, tall - CUT), (thick, -SLAB), DARK),
+            ] {
+                let geometry = if glows {
+                    &mut hall.neon
+                } else {
+                    &mut hall.plain
+                };
+                geometry.quad_facing_away(
+                    [
+                        at(a, out, height),
+                        at(b, out, height),
+                        at(b, next_out, next_height),
+                        at(a, next_out, next_height),
+                    ],
+                    inside,
+                    color,
+                );
+            }
+            let edge = |point: &TrackPoint, inward: f32| {
+                let lateral = side * (point.half_width - inward);
+                on_road(track, *point, lateral, 1.5 * MARKING_HEIGHT)
+            };
+            let (lit, dark) = (Color::LinearRgba(light * 0.3), Color::BLACK);
+            hall.glow.quad_shaded(
+                [edge(a, 0.0), edge(b, 0.0), edge(b, REACH), edge(a, REACH)],
+                Vec3::Y,
+                [lit, lit, dark, dark],
+            );
+        };
+        let mut run: Vec<TrackPoint> = Vec::new();
+        let mut from = 0.0;
+        for_each_segment(track, |a, b, distance| {
+            let middle = distance + track.spacing() / 2.0;
+            let missing = track.breached(middle, side) || track.in_gap(middle);
+            let goes_on = run.last().is_some_and(|last| last.position == a.position)
+                && striped(from) == striped(distance)
+                && distance - from < CELL
+                && straight(&run, &b);
+            if missing || !goes_on {
+                piece(from, &run);
+                run.clear();
+            }
+            if missing {
+                return;
+            }
+            if run.is_empty() {
+                run.push(a);
+                from = distance;
+            }
+            run.push(b);
+        });
+        piece(from, &run);
+    }
 }
 
 /// The inside of the hall, in world coordinates.
@@ -217,29 +395,66 @@ fn shell(hall: &mut Hall, room: &Room) {
         ]
     };
     hall.ground.quad(level(min.y), Vec3::Y, FLOOR);
-    hall.panels.quad(level(max.y), Vec3::NEG_Y, CONCRETE);
-    // Rows of lamps the length of the ceiling.
+    hall.panels.quad(level(max.y), Vec3::NEG_Y, CEILING);
+    let middle = (min + max) / 2.0;
+    // Rows of lamps the length of the ceiling, each in its housing, a duct between two rows. The
+    // mirrors of `polish.wgsl` know them by these numbers.
     let rows = ((max.z - min.z) / 64.0).floor().max(1.0);
+    let apart = (max.z - min.z) / rows;
+    hall.lamps = HallLamps(Vec4::new(
+        max.y,
+        min.x + LAMPS_FROM,
+        min.z + 0.5 * apart,
+        apart,
+    ));
+    let ceiling = Frame::new(Vec3::new(0.0, max.y, 0.0), Vec3::X, Vec3::Z);
     for row in 0..rows as usize {
-        let z = min.z + (row as f32 + 0.5) * (max.z - min.z) / rows;
-        let mut x = min.x + 12.0;
-        while x + 24.0 < max.x {
+        let z = min.z + (row as f32 + 0.5) * apart;
+        let mut x = min.x + LAMPS_FROM;
+        while x + LAMP_LONG < max.x {
             hall.neon.quad(
                 [
                     (x, z - 2.0),
-                    (x + 24.0, z - 2.0),
-                    (x + 24.0, z + 2.0),
+                    (x + LAMP_LONG, z - 2.0),
+                    (x + LAMP_LONG, z + 2.0),
                     (x, z + 2.0),
                 ]
                 .map(|(x, z)| Vec3::new(x, max.y - 0.3, z)),
                 Vec3::NEG_Y,
                 LAMP,
             );
-            x += 40.0;
+            for side in [-1.0f32, 1.0] {
+                hall.plain.block(
+                    &ceiling,
+                    Vec3::new(x - 0.5, -1.1, z + side * 2.0),
+                    Vec3::new(x + LAMP_LONG + 0.5, 0.0, z + side * 2.7),
+                    WHITE,
+                );
+            }
+            x += LAMP_EVERY;
+        }
+        if row > 0 {
+            let z = z - apart / 2.0;
+            hall.plain.block(
+                &ceiling,
+                Vec3::new(min.x, -4.4, z - 1.6),
+                Vec3::new(max.x, -1.9, z + 1.6),
+                CONCRETE,
+            );
         }
     }
+    // Beams across, between the lamps: they rush by overhead.
+    let mut x = min.x + LAMPS_FROM + LAMP_LONG + (LAMP_EVERY - LAMP_LONG) / 2.0;
+    while x < max.x {
+        hall.plain.block(
+            &ceiling,
+            Vec3::new(x - 0.9, -1.9, min.z),
+            Vec3::new(x + 0.9, 0.0, max.z),
+            STEEL,
+        );
+        x += LAMP_EVERY;
+    }
     // The four walls, each in a frame whose x runs along it and whose z points into the hall.
-    let middle = (min + max) / 2.0;
     let (wide, deep) = (max.x - min.x, max.z - min.z);
     let at = |x: f32, z: f32| Vec3::new(x, min.y, z);
     let mut dice = Dice::new(0x1AB);
@@ -268,14 +483,31 @@ fn shell(hall: &mut Hall, room: &Room) {
     }
 }
 
-/// One wall of `length` by `height`: panels, some pushed out of line, a dark plinth, an orange
-/// line, and the windows of rooms someone may be watching from.
+/// One wall of `length` by `height`: panels, some pushed out of line, ribs with a line of light up
+/// one in two, a dark plinth, an orange line, and the windows of rooms someone may be watching
+/// from.
 fn wall(hall: &mut Hall, frame: &Frame, length: f32, height: f32, dice: &mut Dice) {
     let columns = (length / CELL).round() as usize;
     let rows = (height / CELL).round() as usize;
     let out = frame.point(Vec3::Z) - frame.point(Vec3::ZERO);
     for column in 0..columns {
         let x = column as f32 * CELL - length / 2.0;
+        if column % 3 == 0 && column > 0 {
+            hall.plain.block(
+                frame,
+                Vec3::new(x - 0.9, 0.0, 0.0),
+                Vec3::new(x + 0.9, height, 4.6),
+                STEEL,
+            );
+            if column % 6 == 0 {
+                hall.neon.block(
+                    frame,
+                    Vec3::new(x - 0.25, 9.0, 4.5),
+                    Vec3::new(x + 0.25, height - 12.0, 4.7),
+                    COVE,
+                );
+            }
+        }
         for row in 0..rows {
             let y = row as f32 * CELL;
             let flat = |z: f32| {
@@ -303,13 +535,16 @@ fn wall(hall: &mut Hall, frame: &Frame, length: f32, height: f32, dice: &mut Dic
                 continue;
             }
             let pushed = dice.below(7) == 0;
-            let shade = PANEL.to_srgba() * dice.range(0.9, 1.0);
+            // Darker toward the floor, where less of the lamps' light comes.
+            let lit = 0.72 + 0.28 * row as f32 / rows as f32;
+            let shade = PANEL.to_srgba() * (dice.range(0.88, 1.0) * lit);
             let color = Color::srgb(shade.red, shade.green, shade.blue);
             if pushed {
-                hall.panels.block(
+                hall.panels.bevelled_block(
                     frame,
-                    Vec3::new(x, y, -0.1),
+                    Vec3::new(x, y, -0.5),
                     Vec3::new(x + CELL, y + CELL, dice.range(1.0, 4.0)),
+                    0.4,
                     color,
                 );
             } else {
@@ -394,10 +629,11 @@ fn blocks(gridded: &mut Geometry, track: &Track, room: &Room) {
             let slip = if level == 0 { 0.0 } else { 1.5 };
             let (dx, dz) = (dice.range(-slip, slip), dice.range(-slip, slip));
             let low = level as f32 * SIDE;
-            gridded.block(
+            gridded.bevelled_block(
                 &frame,
                 Vec3::new(dx - SIDE / 2.0, low, dz - SIDE / 2.0),
                 Vec3::new(dx + SIDE / 2.0, low + SIDE, dz + SIDE / 2.0),
+                0.3,
                 color,
             );
         }
@@ -490,7 +726,8 @@ fn plates(hall: &mut Hall, track: &Track) {
                 world::direction(point.direction),
                 world::direction(point.direction.perp()),
             );
-            let inner = side * point.half_width;
+            // A little toward the road, so its face never fights with the barrier's.
+            let inner = side * (point.half_width - 0.04);
             let (near, far) = (inner, inner + side * THICK);
             let (z0, z1) = (near.min(far), near.max(far));
             let along = STEP.min(plate.length - piece as f32 * STEP) + 0.05;
@@ -504,6 +741,13 @@ fn plates(hall: &mut Hall, track: &Track) {
                 &frame,
                 Vec3::new(0.0, plate.height - 0.35, z0 - 0.05),
                 Vec3::new(along, plate.height, z1 + 0.05),
+                PLATE_NEON,
+            );
+            // And along its foot, on the face the road sees.
+            hall.neon.block(
+                &frame,
+                Vec3::new(0.0, 0.2, inner.min(inner - side * 0.02)),
+                Vec3::new(along, 0.36, inner.max(inner - side * 0.02)),
                 PLATE_NEON,
             );
             if piece % 3 == 0 {
@@ -535,25 +779,47 @@ fn gantries(hall: &mut Hall, track: &Track) {
         let beam = GANTRY_HEIGHT;
         for side in [-1.0f32, 1.0] {
             let post = side * reach;
-            hall.plain.block(
+            hall.plain.bevelled_block(
                 &frame,
                 Vec3::new(-1.2, low - high - SLAB, post - 1.2),
-                Vec3::new(1.2, beam + 3.0, post + 1.2),
-                WHITE,
+                Vec3::new(1.2, beam + 3.2, post + 1.2),
+                0.25,
+                STEEL,
             );
-            hall.plain.block(
+            hall.plain.bevelled_block(
                 &frame,
-                Vec3::new(-1.3, WALL_HEIGHT + 1.0, post - 1.3),
-                Vec3::new(1.3, WALL_HEIGHT + 3.0, post + 1.3),
+                Vec3::new(-1.4, WALL_HEIGHT + 1.0, post - 1.4),
+                Vec3::new(1.4, WALL_HEIGHT + 3.0, post + 1.4),
+                0.2,
                 ORANGE,
             );
         }
-        hall.plain.block(
-            &frame,
-            Vec3::new(-0.9, beam, -reach),
-            Vec3::new(0.9, beam + 3.0, reach),
-            WHITE,
-        );
+        // A lattice across the road: two chords, and bars zigzagging between them.
+        for (from, to) in [(beam, beam + 0.7), (beam + 2.3, beam + 3.0)] {
+            hall.plain.block(
+                &frame,
+                Vec3::new(-0.8, from, -reach),
+                Vec3::new(0.8, to, reach),
+                WHITE,
+            );
+        }
+        let bays = (2.0 * reach / 6.0).round();
+        for bay in 0..bays as usize {
+            let at = |index: usize| -reach + 2.0 * reach * index as f32 / bays;
+            let (rise, fall) = (beam + 0.6, beam + 2.4);
+            let (from, to) = if bay % 2 == 0 {
+                (rise, fall)
+            } else {
+                (fall, rise)
+            };
+            hall.plain.bar(
+                &frame,
+                Vec3::new(0.0, from, at(bay)),
+                Vec3::new(0.0, to, at(bay + 1)),
+                0.45,
+                STEEL,
+            );
+        }
         // Its lamp, under the beam.
         hall.neon.block(
             &frame,
@@ -769,6 +1035,31 @@ fn grid_texture() -> Image {
     })
 }
 
+/// The road's, dark and polished: thin pale lines every 4 m, fainter ones every meter, a small
+/// cross where the slabs of 8 m meet, and the grain of the stone.
+fn road_texture() -> Image {
+    let mut dice = Dice::new(0x5AB);
+    let grain: Vec<f32> = (0..4096).map(|_| dice.range(-0.022, 0.022)).collect();
+    picture(512, |u, v| {
+        let (x, y) = (u * TILE, v * TILE);
+        let off = |t: f32, step: f32| {
+            let t = t.rem_euclid(step);
+            t.min(step - t)
+        };
+        let (cx, cy) = (off(x, 8.0), off(y, 8.0));
+        let speck = grain[((u * 512.0) as usize * 131 + (v * 512.0) as usize * 1777) % 4096];
+        if cx.max(cy) < 0.5 && cx.min(cy) < 0.045 {
+            1.0
+        } else if off(x, 4.0).min(off(y, 4.0)) < 0.025 {
+            0.7
+        } else if off(x, 1.0).min(off(y, 1.0)) < 0.012 {
+            0.5
+        } else {
+            0.4 + speck
+        }
+    })
+}
+
 /// The hall's panels, pale, to be tinted: plates of 4 m with a dark joint, a lit upper edge and a
 /// bolt in each corner.
 fn panel_texture() -> Image {
@@ -883,6 +1174,27 @@ mod tests {
                 .fold(f32::MAX, f32::min);
             assert!(nearest > 3.0, "{corner} {nearest}");
         }
+    }
+
+    /// The barrier seen is the one hit: its face on the road's edge, as high as the walls stand.
+    #[test]
+    fn the_barriers_stand_where_a_car_is_held() {
+        let track = bunny();
+        let mut hall = Hall::default();
+        barriers(&mut hall, &track);
+        let point = track.point_at(1000.0);
+        let edge = world::position(beside(point, point.half_width), point.height);
+        let (mut nearest, mut top) = (f32::MAX, f32::MIN);
+        for corner in hall.plain.positions() {
+            let flat = (corner - edge).with_y(0.0);
+            // Those of the left barrier about this place.
+            if flat.length() < 30.0 {
+                nearest = nearest.min(flat.dot(world::direction(point.direction.perp())));
+                top = top.max(corner.y - edge.y);
+            }
+        }
+        assert!(nearest.abs() < 0.05, "{nearest}");
+        assert!((top - WALL_HEIGHT).abs() < 0.05, "{top}");
     }
 
     #[test]

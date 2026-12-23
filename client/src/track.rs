@@ -137,6 +137,7 @@ fn spawn_track(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut polished: ResMut<Assets<crate::polish::Polished>>,
     mut cars: ResMut<crate::race::CarAssets>,
     script: Option<Res<crate::settings::Script>>,
 ) {
@@ -154,14 +155,16 @@ fn spawn_track(
     // mule only when asked for.
     cars.mule = theme == Theme::Lab && script.is_some_and(|script| script.mule);
     if theme == Theme::Lab {
-        let triangles = lab::spawn(
+        let (triangles, lamps) = lab::spawn(
             &mut commands,
             &mut meshes,
             &mut materials,
+            &mut polished,
             &mut images,
             &track,
             TrackScene,
         );
+        commands.insert_resource(lamps);
         info!(
             name = track.name(),
             length = %format_args!("{:.1} m", track.length()),
@@ -349,7 +352,7 @@ fn track_meshes(track: &Track, props: &[Prop], detail: Detail) -> TrackMeshes {
 /// The road surface, in strips across it. Each strip is a share of the half width rather than a
 /// number of meters, so the surface follows the walls in and out through a bottleneck.
 fn road(geometry: &mut Geometry, track: &Track, color: Color) {
-    for_each_road_segment(track, |a, b, _| {
+    for_each_road_run(track, |a, b| {
         let strips = road_strips();
         for index in 0..strips {
             let left = 1.0 - 2.0 * index as f32 / strips as f32;
@@ -368,7 +371,7 @@ fn road(geometry: &mut Geometry, track: &Track, color: Color) {
 /// The underside of the road, [`SLAB`] under its surface and reaching out under the walls: seen
 /// from lower down the relief, the road is a slab rather than a sheet that vanishes from below.
 fn underside(geometry: &mut Geometry, track: &Track) {
-    for_each_road_segment(track, |a, b, _| {
+    for_each_road_run(track, |a, b| {
         let edge = |point: TrackPoint| point.half_width + WALL_THICKNESS;
         let strips = road_strips();
         for index in 0..strips {
@@ -545,6 +548,51 @@ fn for_each_road_segment(track: &Track, mut f: impl FnMut(TrackPoint, TrackPoint
             f(a, b, distance);
         }
     });
+}
+
+/// [`for_each_road_segment`], the segments that carry straight on from one another taken as one, up
+/// to [`RUN`] meters: a straight needs no more triangles than its length asks for.
+fn for_each_road_run(track: &Track, mut f: impl FnMut(TrackPoint, TrackPoint)) {
+    let mut run: Vec<TrackPoint> = Vec::new();
+    for_each_road_segment(track, |a, b, _| {
+        let goes_on = run
+            .last()
+            .is_some_and(|last| last.position == a.position && straight(&run, &b));
+        if !goes_on {
+            if let (Some(first), Some(last)) = (run.first(), run.last()) {
+                f(*first, *last);
+            }
+            run.clear();
+            run.push(a);
+        }
+        run.push(b);
+    });
+    if let (Some(first), Some(last)) = (run.first(), run.last()) {
+        f(*first, *last);
+    }
+}
+
+/// The longest stretch of road drawn in one piece, in meters.
+const RUN: f32 = 40.0;
+
+/// Whether a flat piece of road from the first point of `run` to `end` passes through every point
+/// between them, within a couple of millimeters.
+fn straight(run: &[TrackPoint], end: &TrackPoint) -> bool {
+    const OFF: f32 = 0.002;
+    let start = &run[0];
+    let reach = end.position.distance(start.position);
+    if reach > RUN || start.direction.distance(end.direction) > 1e-4 {
+        return false;
+    }
+    run[1..].iter().all(|point| {
+        let share = point.position.distance(start.position) / reach;
+        let near = |at: f32, a: f32, b: f32, off: f32| (at - (a + (b - a) * share)).abs() < off;
+        let middle = start.position.lerp(end.position, share);
+        point.position.distance(middle) < OFF
+            && near(point.height, start.height, end.height, OFF)
+            && near(point.half_width, start.half_width, end.half_width, OFF)
+            && near(point.bank, start.bank, end.bank, 1e-5)
+    })
 }
 
 /// The point `lateral` meters beside a centerline point, positive on the left.

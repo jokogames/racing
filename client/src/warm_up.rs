@@ -216,6 +216,7 @@ fn advance(
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut polished: ResMut<Assets<crate::polish::Polished>>,
     mut images: ResMut<Assets<Image>>,
     mut car_assets: Option<ResMut<CarAssets>>,
     turbo: Option<Res<crate::turbo_fx::TurboAssets>>,
@@ -392,7 +393,7 @@ fn advance(
             }
             // A textured surface of the test hall.
             let (mesh, material) =
-                crate::track::lab::sample(&mut meshes, &mut materials, &mut images);
+                crate::track::lab::sample(&mut meshes, &mut polished, &mut images);
             commands.spawn((
                 WarmUpScene,
                 ChildOf(root),

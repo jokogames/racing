@@ -18,6 +18,7 @@ mod lobby;
 mod net;
 mod nickname;
 mod palette;
+mod polish;
 mod prediction;
 mod preferences;
 mod quality;
@@ -160,6 +161,7 @@ pub fn main() {
             fixed: settings.safe_area,
         },
     ));
+    app.add_plugins(polish::PolishPlugin);
     app.add_plugins(ambience::AmbiencePlugin);
     app.add_plugins(turbo_fx::TurboFxPlugin);
     app.add_plugins(drift_sparks::DriftSparksPlugin);

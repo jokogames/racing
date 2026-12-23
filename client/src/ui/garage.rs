@@ -472,17 +472,29 @@ fn spawn_garage(
     let at = preview_at(&touchscreen);
     commands.spawn((
         DespawnOnExit(Screen::Garage),
-        Mesh3d(meshes.add(Cylinder::new(PODIUM_RADIUS, PODIUM_THICKNESS))),
+        Mesh3d(
+            meshes.add(
+                Cylinder::new(PODIUM_RADIUS, PODIUM_THICKNESS)
+                    .mesh()
+                    .resolution(96),
+            ),
+        ),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.2, 0.2, 0.23),
-            perceptual_roughness: 0.9,
+            base_color: Color::srgb(0.09, 0.095, 0.12),
+            perceptual_roughness: 0.6,
             ..default()
         })),
         Transform::from_translation(at - Vec3::Y * (PODIUM_THICKNESS * 0.5)),
     ));
     commands.spawn((
         DespawnOnExit(Screen::Garage),
-        Mesh3d(meshes.add(Torus::new(PODIUM_RADIUS - 0.05, PODIUM_RADIUS + 0.05))),
+        Mesh3d(
+            meshes.add(
+                Torus::new(PODIUM_RADIUS - 0.05, PODIUM_RADIUS + 0.05)
+                    .mesh()
+                    .major_resolution(96),
+            ),
+        ),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::BLACK,
             emissive: LinearRgba::from(theme::NEON) * 6.0,

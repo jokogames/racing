@@ -735,7 +735,7 @@ fn spawn_menu_car(
     // here), so the screen is quiet and the car is what it shows.
     commands.spawn((
         DespawnOnExit(Screen::Login),
-        Mesh3d(meshes.add(Cylinder::new(STAGE_RADIUS, 0.12))),
+        Mesh3d(meshes.add(Cylinder::new(STAGE_RADIUS, 0.12).mesh().resolution(96))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.015, 0.015, 0.03),
             perceptual_roughness: 0.55,
@@ -746,7 +746,13 @@ fn spawn_menu_car(
     ));
     commands.spawn((
         DespawnOnExit(Screen::Login),
-        Mesh3d(meshes.add(Torus::new(STAGE_RADIUS - 0.04, STAGE_RADIUS + 0.04))),
+        Mesh3d(
+            meshes.add(
+                Torus::new(STAGE_RADIUS - 0.04, STAGE_RADIUS + 0.04)
+                    .mesh()
+                    .major_resolution(96),
+            ),
+        ),
         MeshMaterial3d(materials.add(StandardMaterial {
             // Unlit, so its own color is what shows, made brighter than white to glow.
             base_color: Color::LinearRgba(LinearRgba::from(theme::NEON) * 2.5),

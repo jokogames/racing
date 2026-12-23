@@ -9,6 +9,8 @@
 //! direction, `y` up, and `z` away from the road. Every prop is written in its own frame, so the
 //! same numbers build it on either side of the road and around any curve.
 
+use std::collections::BTreeMap;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -60,6 +62,9 @@ pub struct Geometry {
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
+    /// From which vertex on a surface takes light how: its roughness, and how much of a metal it
+    /// is (see [`Geometry::finish`]).
+    finishes: Vec<(usize, [f32; 2])>,
 }
 
 impl Geometry {
@@ -352,9 +357,176 @@ impl Geometry {
     }
 }
 
+/// How a surface takes light until a [`Geometry::finish`] says otherwise.
+const PLAIN_FINISH: [f32; 2] = [0.5, 0.0];
+
+/// Richer shapes, finishes and pieces, for the cars and the test hall.
+impl Geometry {
+    /// What is built from here on is this rough, from 0 to 1, and this much of a metal: read by
+    /// [`Geometry::into_finished_mesh`] only.
+    pub fn finish(&mut self, roughness: f32, metal: f32) {
+        self.finishes
+            .push((self.positions.len(), [roughness, metal]));
+    }
+
+    /// A quad with a normal of its own at each corner, given in order around it.
+    pub fn facet(&mut self, corners: [Vec3; 4], normals: [Vec3; 4], colors: [Color; 4]) {
+        let first = self.positions.len();
+        let facing: Vec3 = normals.iter().sum();
+        self.quad_shaded(corners, facing.normalize_or(Vec3::Y), colors);
+        for (index, normal) in normals.into_iter().enumerate() {
+            self.normals[first + index] = normal.to_array();
+        }
+    }
+
+    /// A box with its edges cut off `cut` meters from its corners, so they catch the light.
+    pub fn bevelled_block(&mut self, frame: &Frame, from: Vec3, to: Vec3, cut: f32, color: Color) {
+        const SIGNS: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        let (middle, half) = ((from + to) / 2.0, (to - from).abs() / 2.0);
+        let inside = frame.point(middle);
+        // The corner on these three sides, as the face across `axis` has it.
+        let corner = |sides: [f32; 3], axis: usize| {
+            let mut at = Vec3::ZERO;
+            for index in 0..3 {
+                let short = if index == axis { 0.0 } else { cut };
+                at[index] = sides[index] * (half[index] - short);
+            }
+            frame.point(middle + at)
+        };
+        for axis in 0..3 {
+            let (next, last) = ((axis + 1) % 3, (axis + 2) % 3);
+            let sides = |along: f32, a: f32, b: f32| {
+                let mut sides = [along; 3];
+                (sides[next], sides[last]) = (a, b);
+                sides
+            };
+            for side in [-1.0f32, 1.0] {
+                let face = SIGNS.map(|(a, b)| corner(sides(side, a, b), axis));
+                self.quad_facing_away(face, inside, color);
+            }
+            // The four edges running along this axis.
+            for (a, b) in SIGNS {
+                let at = |end: f32, face: usize| corner(sides(end, a, b), face);
+                self.quad_facing_away(
+                    [at(-1.0, next), at(1.0, next), at(1.0, last), at(-1.0, last)],
+                    inside,
+                    color,
+                );
+            }
+        }
+        for (x, z) in SIGNS {
+            for y in [-1.0, 1.0] {
+                let [a, b, c] = [0, 1, 2].map(|axis| corner([x, y, z], axis));
+                self.quad_facing_away([a, b, c, c], inside, color);
+            }
+        }
+    }
+
+    /// Cut into pieces, each holding what stands in one square of the ground `side` meters wide,
+    /// so only those the camera sees are drawn.
+    pub fn split(self, side: f32) -> Vec<Geometry> {
+        let mut pieces: BTreeMap<(i32, i32), Geometry> = BTreeMap::new();
+        let mut moved: Vec<Option<((i32, i32), u32)>> = vec![None; self.positions.len()];
+        for triangle in self.indices.chunks_exact(3) {
+            let middle = triangle
+                .iter()
+                .map(|index| Vec3::from(self.positions[*index as usize]))
+                .sum::<Vec3>()
+                / 3.0;
+            let square = |v: f32| (v / side).floor() as i32;
+            let key = (square(middle.x), square(middle.z));
+            let piece = pieces.entry(key).or_default();
+            for index in triangle {
+                let at = *index as usize;
+                let to = match moved[at] {
+                    Some((there, to)) if there == key => to,
+                    _ => {
+                        piece.positions.push(self.positions[at]);
+                        piece.normals.push(self.normals[at]);
+                        piece.colors.push(self.colors[at]);
+                        piece.positions.len() as u32 - 1
+                    }
+                };
+                moved[at] = Some((key, to));
+                piece.indices.push(to);
+            }
+        }
+        pieces.into_values().collect()
+    }
+
+    /// The mesh with each vertex's finish in its texture coordinates, where the polished material
+    /// reads it (see `polish.rs`).
+    pub fn into_finished_mesh(self) -> Mesh {
+        let mut finishes = self.finishes.iter().peekable();
+        let mut finish = PLAIN_FINISH;
+        let places: Vec<[f32; 2]> = (0..self.positions.len())
+            .map(|index| {
+                while let Some((_, next)) = finishes.next_if(|(from, _)| *from <= index) {
+                    finish = *next;
+                }
+                finish
+            })
+            .collect();
+        self.into_mesh()
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, places)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bevelled_block_faces_outward_and_fills_its_box() {
+        let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
+        let mut geometry = Geometry::default();
+        geometry.bevelled_block(&frame, Vec3::ZERO, Vec3::splat(4.0), 0.5, Color::WHITE);
+        // Six faces, twelve edges, eight corners, two triangles each.
+        assert_eq!(geometry.triangles(), 52);
+        for (position, normal) in geometry.positions().zip(geometry.normals()) {
+            assert!(
+                (position - Vec3::splat(2.0)).dot(normal) > 0.0,
+                "{position}"
+            );
+            assert!(position.min_element() >= 0.0 && position.max_element() <= 4.0);
+        }
+    }
+
+    #[test]
+    fn cut_into_pieces_nothing_is_lost() {
+        let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
+        let mut geometry = Geometry::default();
+        for x in [5.0, 25.0, -5.0] {
+            geometry.block(
+                &frame,
+                Vec3::X * x,
+                Vec3::new(x + 1.0, 1.0, 1.0),
+                Color::WHITE,
+            );
+        }
+        let whole = geometry.triangles();
+        let pieces = geometry.split(20.0);
+        assert_eq!(pieces.len(), 3);
+        assert_eq!(pieces.iter().map(Geometry::triangles).sum::<usize>(), whole);
+        // Each piece stands where it stood, its corners still shared by the two halves of a face.
+        assert!(pieces.iter().all(|piece| piece.positions.len() == 24));
+    }
+
+    #[test]
+    fn a_finish_lasts_until_the_next() {
+        let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
+        let mut geometry = Geometry::default();
+        geometry.block(&frame, Vec3::ZERO, Vec3::ONE, Color::WHITE);
+        geometry.finish(0.1, 1.0);
+        geometry.block(&frame, Vec3::ZERO, Vec3::ONE, Color::WHITE);
+        let mesh = geometry.into_finished_mesh();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x2(finishes)) =
+            mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("no finishes");
+        };
+        assert_eq!((finishes[23], finishes[24]), (PLAIN_FINISH, [0.1, 1.0]));
+    }
 
     const COLOR: Color = Color::WHITE;
 

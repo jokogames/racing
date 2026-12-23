@@ -19,6 +19,7 @@ use racing_sim::track::Surface;
 use crate::car_model::{self, Livery, Nozzle};
 use crate::lobby::CurrentLobby;
 use crate::net::NetEvent;
+use crate::polish::{Polish, PolishUniform, Polished};
 use crate::prediction::{Prediction, predict};
 use crate::quality::{Detail, Quality};
 use crate::screen::Screen;
@@ -139,7 +140,7 @@ pub struct CarAssets {
     /// One thruster's flame, scaled to each nozzle.
     flame: Handle<Mesh>,
     /// Lit, colored by the meshes' own vertex colors.
-    hull_material: Handle<StandardMaterial>,
+    pub hull_material: Handle<Polished>,
     /// Unlit: the neon and the thrusters shine by themselves.
     lights_material: Handle<StandardMaterial>,
     /// Unlit and added to whatever is behind: the flames and the light under the car.
@@ -177,9 +178,10 @@ impl CarAssets {
         self.liveries
             .entry((look, detail, self.mule))
             .or_insert_with(|| LiveryAssets {
-                hull: meshes.add(car_model::hull_geometry(&livery, detail).into_mesh()),
+                hull: meshes.add(car_model::hull_geometry(&livery, detail).into_finished_mesh()),
                 lights: meshes.add(car_model::lights_geometry(&livery, detail).into_mesh()),
-                wheels: meshes.add(car_model::wheels_geometry(&livery, detail).into_mesh()),
+                wheels: meshes
+                    .add(car_model::wheels_geometry(&livery, detail).into_finished_mesh()),
                 wheel_lights: meshes
                     .add(car_model::wheel_lights_geometry(&livery, detail).into_mesh()),
                 under_glow: meshes.add(car_model::under_glow_geometry(&livery).into_mesh()),
@@ -202,6 +204,7 @@ fn create_car_assets(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut polished: ResMut<Assets<Polished>>,
 ) {
     commands.insert_resource(CarAssets {
         liveries: HashMap::new(),
@@ -214,10 +217,18 @@ fn create_car_assets(
             alpha_mode: AlphaMode::Blend,
             ..default()
         }),
-        hull_material: materials.add(StandardMaterial {
-            perceptual_roughness: 0.42,
-            reflectance: 0.6,
-            ..default()
+        hull_material: polished.add(Polished {
+            base: StandardMaterial {
+                reflectance: 0.2,
+                ..default()
+            },
+            // The night's until a race in the hall says otherwise (see ambience.rs).
+            extension: Polish {
+                uniform: PolishUniform {
+                    surface: Vec4::new(1.3, 1.0, 0.0, 0.0),
+                    ..default()
+                },
+            },
         }),
         lights_material: materials.add(StandardMaterial {
             unlit: true,

@@ -14,7 +14,8 @@ use bevy::prelude::*;
 use racing_sim::track::Track;
 
 use super::{
-    MARKING, MARKING_HEIGHT, SLAB, WALL_DARK, WALL_STRIPE, for_each_road_segment, on_road,
+    MARKING, MARKING_HEIGHT, SLAB, WALL_DARK, WALL_STRIPE, for_each_road_run,
+    for_each_road_segment, on_road,
 };
 use crate::geometry::Geometry;
 
@@ -95,7 +96,7 @@ pub(super) fn edge_lines(lit: &mut Geometry, track: &Track) {
     for side in [1.0_f32, -1.0] {
         let outer = |half_width: f32| side * (half_width - EDGE_INSET);
         let inner = |half_width: f32| side * (half_width - EDGE_INSET - EDGE_WIDTH);
-        for_each_road_segment(track, |a, b, _| {
+        for_each_road_run(track, |a, b| {
             lit.quad_facing_up(
                 [
                     on_road(track, a, outer(a.half_width), MARKING_HEIGHT),

@@ -256,6 +256,13 @@ pub(super) fn lights(livery: &Livery, detail: Detail) -> Geometry {
     geometry
 }
 
+/// A neon line through `points`.
+fn neon(geometry: &mut Geometry, frame: &Frame, points: &[Vec3], width: f32, color: Color) {
+    for pair in points.windows(2) {
+        geometry.bar(frame, pair[0], pair[1], width, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

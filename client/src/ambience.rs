@@ -12,17 +12,19 @@ use bevy::prelude::*;
 use racing_sim::track::Theme;
 
 use crate::camera::{self, CameraPlaced, MainCamera};
+use crate::polish::{HallLamps, Polished};
+use crate::race::CarAssets;
 use crate::sky::Sky;
 use crate::track::CurrentTheme;
 
 /// The air of the hall, and how fast it closes in: a straight is seen down most of a kilometer, and
 /// fades out before the camera stops drawing, at a kilometer.
-const AIR: Color = Color::srgb(0.82, 0.845, 0.87);
-const AIR_DENSITY: f32 = 0.0019;
+pub(crate) const AIR: Color = Color::srgb(0.56, 0.67, 0.79);
+pub(crate) const AIR_DENSITY: f32 = 0.0019;
 const LAMPS: Color = Color::srgb(1.0, 0.985, 0.96);
-const LAMPS_ILLUMINANCE: f32 = 1200.0;
+const LAMPS_ILLUMINANCE: f32 = 2400.0;
 const HALL_AMBIENT: Color = Color::srgb(0.9, 0.95, 1.0);
-const HALL_BRIGHTNESS: f32 = 1100.0;
+const HALL_BRIGHTNESS: f32 = 900.0;
 /// Only neon and lights pass it: the hall's white must not glow.
 const HALL_BLOOM_THRESHOLD: f32 = 1.15;
 /// Over this height the camera is at the results' stage, in the night whatever the circuit.
@@ -55,7 +57,10 @@ fn light_the_place(
     mut lights: Query<&mut DirectionalLight>,
     mut cameras: Query<Seen, With<MainCamera>>,
     mut skies: Query<&mut Visibility, With<Sky>>,
-    mut was: Local<bool>,
+    cars: Option<Res<CarAssets>>,
+    lamps: Res<HallLamps>,
+    mut polished: ResMut<Assets<Polished>>,
+    mut was: Local<(bool, Vec4)>,
 ) {
     let Ok((camera, fog, bloom)) = cameras.single_mut() else {
         return;
@@ -82,10 +87,18 @@ fn light_the_place(
     for mut sky in &mut skies {
         sky.set_if_neq(sky_seen);
     }
-    if *was == hall {
+    if *was == (hall, lamps.0) {
         return;
     }
-    *was = hall;
+    *was = (hall, lamps.0);
+    // The cars mirror the place they are in.
+    if let Some(mut paint) = cars.and_then(|cars| polished.get_mut(&cars.hull_material)) {
+        let air = AIR.to_linear();
+        let mirror = &mut paint.extension.uniform;
+        mirror.lamps = lamps.0;
+        mirror.surface.w = f32::from(u8::from(hall));
+        mirror.air = Vec4::new(air.red, air.green, air.blue, AIR_DENSITY);
+    }
     let night = GlobalAmbientLight::default().brightness;
     (ambient.color, ambient.brightness) = if hall {
         (HALL_AMBIENT, HALL_BRIGHTNESS)
