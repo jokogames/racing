@@ -39,6 +39,8 @@ mod ui;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod update;
 mod warm_up;
+#[cfg(target_arch = "wasm32")]
+mod web_shadows;
 mod weight;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod window_icon;
@@ -161,6 +163,8 @@ pub fn main() {
             fixed: settings.safe_area,
         },
     ));
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(web_shadows::WebShadowsPlugin);
     app.add_plugins(polish::PolishPlugin);
     app.add_plugins(ambience::AmbiencePlugin);
     app.add_plugins(turbo_fx::TurboFxPlugin);

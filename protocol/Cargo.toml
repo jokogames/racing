@@ -1,6 +1,6 @@
 [package]
 name = "racing-protocol"
-version = "1.0.0-rc.76"
+version = "1.0.0-rc.77"
 edition = "2024"
 license = "Unlicense"
 
