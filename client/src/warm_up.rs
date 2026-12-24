@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui_render::ui_material::MaterialNode;
 use racing_protocol::{CAR_MODELS, CarLook};
@@ -78,9 +78,18 @@ struct Pipelines {
     waiting: Arc<AtomicU32>,
 }
 
+/// Only what draws is counted. Without storage buffers, as in every browser, Bevy asks for the compute
+/// pipeline of its sparse buffers all the same, with a shader that never comes, and tries it again
+/// each frame for ever: counted, it held the loading until it gave up, with nothing warmed up.
 fn count(cache: Res<PipelineCache>, pipelines: Res<Pipelines>) {
     let (mut made, mut waiting) = (0, 0);
     for pipeline in cache.pipelines() {
+        if matches!(
+            pipeline.descriptor,
+            PipelineDescriptor::ComputePipelineDescriptor(_)
+        ) {
+            continue;
+        }
         match pipeline.state {
             CachedPipelineState::Queued | CachedPipelineState::Creating(_) => waiting += 1,
             CachedPipelineState::Ok(_) | CachedPipelineState::Err(_) => made += 1,

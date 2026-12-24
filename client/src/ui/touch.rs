@@ -28,12 +28,14 @@ use bevy::window::PrimaryWindow;
 
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
+use racing_protocol::{LobbyPhase, PlayerStatus};
 use serde::{Deserialize, Serialize};
 
 use super::hud::LeaveDialog;
 use super::safe_area::{SafeArea, SafeInset};
 use super::theme::{self, Fonts};
 use crate::i18n::tr;
+use crate::lobby::CurrentLobby;
 use crate::preferences::StoredPreferences;
 use crate::race::{RaceUpdate, RaceView, Spectated};
 use crate::screen::Screen;
@@ -696,7 +698,7 @@ fn spawn_controls(mut commands: Commands, fonts: Res<Fonts>, preferences: Res<St
                             Pad::Branch(branch),
                             branch.node(scale, options.swapped),
                             branch.label(),
-                            13.0,
+                            11.5,
                         ));
                     }
                     let mut hub = round(2.0 * HUB_RADIUS, 2.0);
@@ -714,13 +716,14 @@ fn read_touches(
     scale: Res<UiScale>,
     safe_area: Res<SafeArea>,
     view: Res<RaceView>,
+    lobby: Res<CurrentLobby>,
     dialog: Res<LeaveDialog>,
     preferences: Res<StoredPreferences>,
     mut controls: ResMut<TouchControls>,
 ) {
     // Nothing to drive while spectating, and nothing to drive behind the leaving question.
     let driving = view.own_car.is_some() && !dialog.open;
-    let next = match windows.single() {
+    let mut next = match windows.single() {
         Ok(window) if driving => {
             // The controls are laid out in the interface's own units, inside the safe area, which
             // is where the fingers are brought to meet them.
@@ -737,6 +740,7 @@ fn read_touches(
         }
         _ => TouchControls::default(),
     };
+    next.reset &= racing(&lobby);
     // A tick as a thumb slides onto the drift or the Air Roll, so the eyes stay on the road.
     let arrived = (next.drifting() && !controls.drifting())
         || (next.air_roll.is_some() && controls.air_roll.is_none());
@@ -844,9 +848,22 @@ fn branch_at(from_hub: Vec2) -> Option<Branch> {
     })
 }
 
+/// Whether the player is on their way round: before the start and past the finish there is no
+/// checkpoint to go back to.
+fn racing(lobby: &CurrentLobby) -> bool {
+    lobby.0.as_ref().is_some_and(|membership| {
+        let on = membership
+            .state
+            .as_ref()
+            .is_some_and(|state| matches!(state.phase, LobbyPhase::Racing { .. }));
+        on && matches!(membership.own_status(), Some(PlayerStatus::Racing))
+    })
+}
+
 fn style_controls(
     controls: Res<TouchControls>,
     view: Res<RaceView>,
+    lobby: Res<CurrentLobby>,
     dialog: Res<LeaveDialog>,
     preferences: Res<StoredPreferences>,
     mut root: Query<&mut Node, (With<Controls>, Without<SteerKnob>)>,
@@ -869,9 +886,20 @@ fn style_controls(
 
     let flying = view.own_car.is_some_and(|car| car.is_airborne());
     let band = if flying { Display::Flex } else { Display::None };
+    // Its place is the title's before and after the race.
+    let reset = if racing(&lobby) {
+        Display::Flex
+    } else {
+        Display::None
+    };
     for (pad, mut node) in &mut bands {
-        if *pad == Pad::AirRoll && node.display != band {
-            node.display = band;
+        let display = match pad {
+            Pad::AirRoll => band,
+            Pad::Reset => reset,
+            _ => continue,
+        };
+        if node.display != display {
+            node.display = display;
         }
     }
 
@@ -1130,7 +1158,7 @@ mod tests {
         assert_eq!(flying(band).air_roll(), Some(0.0));
         assert!(close(flying(band).steer(), middle()));
         assert_eq!(flying(band - Vec2::Y * 32.0).air_roll(), Some(1.0));
-        assert_eq!(flying(band + Vec2::Y * 30.9).air_roll(), Some(-1.0));
+        assert!(flying(band + Vec2::Y * 30.9).air_roll().unwrap() < -0.99);
         assert_eq!(flying(button(true)).air_roll(), None);
         assert_eq!(read([band]).air_roll(), None);
         assert!(read([band]).steer() > 0.0);

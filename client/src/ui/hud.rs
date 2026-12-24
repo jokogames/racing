@@ -317,7 +317,7 @@ fn spawn_hud(
                 Node {
                     position_type: PositionType::Absolute,
                     right: px(26),
-                    top: px(pick(18.0, 54.0)),
+                    top: px(pick(18.0, 62.0)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::FlexEnd,
                     ..default()
@@ -370,7 +370,7 @@ fn spawn_hud(
                 Node {
                     position_type: PositionType::Absolute,
                     right: px(26),
-                    top: px(pick(14.0, 54.0)),
+                    top: px(pick(14.0, 62.0)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::FlexEnd,
                     ..default()
@@ -1076,7 +1076,7 @@ fn build_model(
         "{}  ·  {} {}",
         settings.name,
         settings.laps,
-        if settings.laps == 1 { "lap" } else { "laps" }
+        tr(if settings.laps == 1 { "lap" } else { "laps" })
     );
     model.text(Slot::LobbyName, lobby.clone(), theme::TEXT_DIM);
     model.shown.insert(Block::Corner);
@@ -1317,7 +1317,7 @@ fn player_list(model: &mut HudModel, membership: &Membership) {
             name_color(own, Kind::of(player)),
         );
         if own {
-            model.text(Slot::StandingInfo(row), "YOU", theme::TEXT_FAINT);
+            model.text(Slot::StandingInfo(row), tr("YOU"), theme::TEXT_FAINT);
         }
     }
 }

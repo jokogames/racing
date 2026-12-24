@@ -140,6 +140,21 @@
   <script type="module">
     import init from "./racing-client.js";
 
+    // A phone's screen is dense, two or three pixels to a point, and filling them all is what
+    // costs a small GPU the most. The game is told of a coarser screen, before it starts: it draws
+    // that many pixels and the browser stretches them. Telling it the exact size of the canvas in
+    // the screen's own pixels would undo that, so that measure is taken away and the game falls
+    // back on the density, as it does in Safari, which never had it.
+    if (matchMedia("(pointer: coarse)").matches) {
+      const most = (navigator.deviceMemory || 8) <= 4 ? 1.25 : 1.75;
+      if (devicePixelRatio > most) {
+        Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => most });
+        if (window.ResizeObserverEntry) {
+          delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
+        }
+      }
+    }
+
     // Sound. A browser lets a page play sound only once someone has touched it, and the game
     // opens its audio context as it starts, before anyone has: the context waits, suspended.
     // Chrome starts it by itself at the first click; Safari never does, and a phone stayed

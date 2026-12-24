@@ -307,7 +307,7 @@ fn update(
     // The game's open testing says so where the level stood (since v1.0.0-rc.54, the user's word
     // "On cache le système de level [...] Un mode spécial du jeu en gros, open testing").
     let level = if rewards::OPEN_TESTING {
-        "OPEN TESTING".to_owned()
+        crate::i18n::tr("OPEN TESTING").to_owned()
     } else {
         format!("LVL {}", rewards::level(xp))
     };

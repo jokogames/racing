@@ -25,7 +25,7 @@ use super::widgets::{
     ButtonKind, ButtonLabel, Selectable, Stepper, StepperValue, button, hint, hint_row, panel,
     step_button, text_field,
 };
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::lobby::{Notice, Tracks};
 use crate::net::{Connection, NetEvent, Network};
 use crate::preferences::{DEFAULT_TRACK, LobbyPreferences, StoredPreferences};
@@ -166,7 +166,7 @@ fn spawn_dialog(
     // and it grows wide instead, a phone in landscape having width to spare.
     let pick = |desk: f32, phone: f32| touchscreen.pick(desk, phone);
     let offered_name = match connection {
-        Connection::Online { nickname, .. } => format!("{nickname}'s lobby"),
+        Connection::Online { nickname, .. } => trf("{nickname}'s lobby", &[("nickname", nickname)]),
         _ => "New lobby".into(),
     };
     let offered_name: String = offered_name.chars().take(MAX_LOBBY_NAME_CHARS).collect();
@@ -191,7 +191,7 @@ fn spawn_dialog(
     let card = commands
         .spawn((
             Node {
-                width: px(pick(560.0, 640.0)),
+                width: px(pick(560.0, 712.0)),
                 flex_direction: FlexDirection::Column,
                 padding: px(pick(28.0, 12.0)).all(),
                 row_gap: px(pick(10.0, 5.0)),
@@ -748,7 +748,10 @@ fn update_dialog(
                     }
                 }
                 (TrackPreview::Length, Some(mut text), _) => {
-                    let length = format!("{:.0} m per lap", track.track.length());
+                    let length = trf(
+                        "{length} m per lap",
+                        &[("length", &format!("{:.0}", track.track.length()))],
+                    );
                     if text.0 != length {
                         text.0 = length;
                     }

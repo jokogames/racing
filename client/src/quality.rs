@@ -15,10 +15,14 @@
 //! past what was detected ([`adapt`]). The player can also pick a level in the settings, which
 //! then stays put.
 //!
-//! What a level changes ([`Level::look`]): how many pixels the web page draws (a phone's screen
-//! is dense, and the cheapest saving is not to fill all of it), the moon's shadows and their
+//! What a level changes ([`Level::look`]): the moon's shadows and their
 //! resolution, the glow, multisampling, the city's moving lights, and since v1.0.0-rc7 how many
 //! polygons the shapes are built with ([`Detail`]), fair at every level.
+//!
+//! How many pixels are drawn is not among them: a phone's screen is dense and the cheapest saving is
+//! not to fill all of it, but only the page can say so, before the game starts (`web/index.html`).
+//! Up to v1.0.0-rc.79 a level overrode the window's scale factor for it, which only changed the
+//! units: every phone filled its whole screen.
 
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::light::DirectionalLightShadowMap;
@@ -76,7 +80,6 @@ impl Level {
     pub fn look(self) -> Look {
         match self {
             Level::VeryLow => Look {
-                pixels: 0.45,
                 shadows: None,
                 bloom: false,
                 msaa: Msaa::Off,
@@ -84,7 +87,6 @@ impl Level {
                 detail: Detail::VERY_LOW,
             },
             Level::Low => Look {
-                pixels: 0.55,
                 shadows: None,
                 bloom: false,
                 msaa: Msaa::Off,
@@ -92,7 +94,6 @@ impl Level {
                 detail: Detail::LOW,
             },
             Level::Medium => Look {
-                pixels: 0.8,
                 shadows: Some(1024),
                 bloom: true,
                 msaa: Msaa::Off,
@@ -100,7 +101,6 @@ impl Level {
                 detail: Detail::STANDARD,
             },
             Level::High => Look {
-                pixels: 1.0,
                 shadows: Some(2048),
                 bloom: true,
                 msaa: Msaa::Off,
@@ -108,7 +108,6 @@ impl Level {
                 detail: Detail::STANDARD,
             },
             Level::VeryHigh => Look {
-                pixels: 1.25,
                 shadows: Some(4096),
                 bloom: true,
                 msaa: Msaa::Sample4,
@@ -116,7 +115,6 @@ impl Level {
                 detail: Detail::STANDARD,
             },
             Level::Ultra => Look {
-                pixels: 1.5,
                 shadows: Some(4096),
                 bloom: true,
                 msaa: Msaa::Sample4,
@@ -130,9 +128,6 @@ impl Level {
 /// What a level draws.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
-    /// On the web, pixels drawn per pixel of the page, at most the screen's own density: under 1
-    /// draws fewer and lets the browser stretch them.
-    pub pixels: f32,
     /// The size of the moon's shadow map, or no shadows.
     pub shadows: Option<usize>,
     pub bloom: bool,
@@ -658,16 +653,6 @@ fn apply(
             Visibility::Hidden
         });
     }
-    // Only a page draws fewer pixels than its screen has: a native window keeps its own.
-    if quality.machine.web {
-        let wanted = (look.pixels * quality.machine.density.max(1.0))
-            .clamp(0.5, quality.machine.density.max(1.0));
-        for mut window in &mut windows {
-            if window.resolution.scale_factor_override() != Some(wanted) {
-                window.resolution.set_scale_factor_override(Some(wanted));
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -729,7 +714,6 @@ mod tests {
         // Each level draws at least what the one under it does.
         for pair in Level::ALL.windows(2) {
             let (low, high) = (pair[0].look(), pair[1].look());
-            assert!(high.pixels >= low.pixels);
             assert!(high.shadows.unwrap_or(0) >= low.shadows.unwrap_or(0));
             assert!(high.detail.road_strips >= low.detail.road_strips);
             assert!(high.detail.wheel_sides >= low.detail.wheel_sides);

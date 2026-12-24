@@ -711,7 +711,8 @@ fn tap_to_join(
 pub fn status_badge(summary: &LobbySummary, elapsed: f64) -> (String, Color) {
     let label = match summary.status {
         LobbyStatus::Waiting => format!(
-            "WAITING  {}/{}",
+            "{}  {}/{}",
+            tr("WAITING"),
             summary.players.len(),
             summary.settings.min_players
         ),
@@ -941,16 +942,18 @@ fn update_details(
                 tracks.name(&summary.settings.track),
                 summary.settings.laps,
                 if summary.settings.laps == 1 {
-                    "lap"
+                    tr("lap")
                 } else {
-                    "laps"
+                    tr("laps")
                 }
             ),
             Detail::Description => status_description(summary, elapsed),
             Detail::PlayersCaption => format!(
-                "PLAYERS  {}/{}  ·  RACES FROM {}",
+                "{}  {}/{}  ·  {} {}",
+                tr("PLAYERS"),
                 summary.players.len(),
                 summary.settings.max_players,
+                tr("RACES FROM"),
                 summary.settings.min_players
             ),
             Detail::Players => {
@@ -1092,11 +1095,11 @@ fn update_online_players(
 /// own status color, so a chip and a badge always agree.
 fn presence_place(presence: Presence, list: &LobbyList) -> (String, Color) {
     match presence {
-        Presence::Browsing => ("on the list".into(), theme::TEXT_DIM),
+        Presence::Browsing => (tr("on the list").into(), theme::TEXT_DIM),
         Presence::InLobby(id) => match list.lobbies.iter().find(|summary| summary.id == id) {
             Some(summary) => (summary.settings.name.clone(), status_color(summary.status)),
             // The two lists travel apart: the lobby may not be listed yet, or no longer be.
-            None => ("in a lobby".into(), theme::TEXT_DIM),
+            None => (tr("in a lobby").into(), theme::TEXT_DIM),
         },
     }
 }
