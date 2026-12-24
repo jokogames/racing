@@ -257,6 +257,10 @@ const STRAIGHTEN_YAW_KEPT: f32 = 0.3;
 /// suite après le drift, ça me sort du drift alors que ça devrait pas").
 pub const DRIFT_TAP: f32 = 0.2;
 
+/// How far past a drift's angle, in degrees, a new press of the button can no longer throw the body
+/// any further: its jolt fades to nothing on the way there.
+const DRIFT_TAP_ROOM: f32 = 45.0;
+
 /// Slowest speed a drift starts at or keeps going at, in m/s.
 const DRIFT_MIN_SPEED: f32 = 12.0;
 
@@ -343,6 +347,9 @@ pub struct CarInput {
     /// The stick up and down, from -127 (pulled back) to 127 (pushed forward): in an Air Roll,
     /// pushed forward dives and pulled back holds the car up, as on a plane.
     pub pitch: i8,
+    /// Which way an Air Roll turns the car about its length, from -127 (left) to 127 (right), apart
+    /// from where the stick takes its travel (since v1.0.0-rc.78): the player may have it inverted.
+    pub roll: i8,
     /// Held to come back to the last checkpoint (since v0.1.70); its press does it.
     pub reset: Reset,
 }
@@ -371,6 +378,7 @@ impl CarInput {
             dash: false,
             air_roll: false,
             pitch: 0,
+            roll: 0,
             reset: Reset::None,
         }
     }
@@ -379,11 +387,21 @@ impl CarInput {
         Self { dash, ..self }
     }
 
-    /// The Air Roll held or not, and the stick's `pitch` in `[-1, 1]`, forward positive.
+    /// The Air Roll held or not, and the stick's `pitch` in `[-1, 1]`, forward positive. It rolls the
+    /// way the car steers, unless [`CarInput::with_roll`] says otherwise.
     pub fn with_air_roll(self, air_roll: bool, pitch: f32) -> Self {
         Self {
             air_roll,
             pitch: (pitch.clamp(-1.0, 1.0) * 127.0).round() as i8,
+            roll: self.steer,
+            ..self
+        }
+    }
+
+    /// Which way the Air Roll turns the car, in `[-1, 1]`, right positive.
+    pub fn with_roll(self, roll: f32) -> Self {
+        Self {
+            roll: (roll.clamp(-1.0, 1.0) * 127.0).round() as i8,
             ..self
         }
     }
@@ -395,6 +413,11 @@ impl CarInput {
     /// In `[-1, 1]`, forward positive. A peer may send -128, which counts as full back.
     pub fn pitch(self) -> f32 {
         (f32::from(self.pitch) / 127.0).max(-1.0)
+    }
+
+    /// In `[-1, 1]`, right positive. A peer may send -128, which counts as full left.
+    pub fn roll(self) -> f32 {
+        (f32::from(self.roll) / 127.0).max(-1.0)
     }
 
     pub fn with_drift(self, drift: bool) -> Self {
@@ -1169,8 +1192,8 @@ impl Car {
         }
         if input.air_roll {
             // At the stick's share of the rate, round and round, its nose held within reach.
-            let (steer, pitch) = (input.steer(), input.pitch());
-            self.tilt = wrap_angle(self.tilt + tuning.air_roll_rate.to_radians() * steer * dt);
+            let (roll, pitch) = (input.roll(), input.pitch());
+            self.tilt = wrap_angle(self.tilt + tuning.air_roll_rate.to_radians() * roll * dt);
             self.nose = (self.nose + tuning.air_roll_pitch_rate.to_radians() * pitch * dt)
                 .clamp(-AIR_ROLL_NOSE_MOST, AIR_ROLL_NOSE_MOST);
             return;
@@ -1736,7 +1759,13 @@ impl Car {
                     // Pressed again into the turn: a jolt, the rotation and the body thrown
                     // further in, which the car's weight then takes back.
                     self.yaw_rate -= side * tuning.drift_tap_yaw.to_radians();
-                    self.body_rate -= side * tuning.drift_tap_swing.to_radians();
+                    // The body is thrown at that rate rather than faster by it, and less the
+                    // further out it already is: pressed again and again it snaps each time and
+                    // never spins round (since v1.0.0-rc.78).
+                    let out = -self.body * side - self.drift_angle(tuning);
+                    let room = (1.0 - out / DRIFT_TAP_ROOM.to_radians()).clamp(0.0, 1.0);
+                    let thrown = tuning.drift_tap_swing.to_radians() * room;
+                    self.body_rate = -side * thrown.max(-self.body_rate * side);
                 }
             }
             if self.drift_against > 0.0 {
@@ -2428,6 +2457,27 @@ mod tests {
         assert!(car.altitude > 2.0, "{} m up after a second", car.altitude);
     }
 
+    /// Inverted, the Air Roll turns the car the other way round, its travel still going where the
+    /// stick points.
+    #[test]
+    fn an_inverted_air_roll_turns_the_other_way_on_the_same_path() {
+        let track = Track::build(&open_track()).unwrap();
+        let flown = |roll: f32| {
+            let mut car = at_top_speed(&track);
+            car.step(ACCELERATE.with_jump(true), &tuning(), &track);
+            for _ in 0..12 {
+                let input = CarInput::new(true, 1.0).with_air_roll(true, 0.0);
+                car.step(input.with_roll(roll), &tuning(), &track);
+            }
+            assert!(car.is_airborne());
+            car
+        };
+        let (plain, inverted) = (flown(1.0), flown(-1.0));
+        assert!(plain.tilt > 0.2, "{}", plain.tilt);
+        assert!((plain.tilt + inverted.tilt).abs() < 1e-4);
+        assert_eq!(plain.velocity, inverted.velocity);
+    }
+
     /// Pressing the drift again and again in a turn jolts it: each press throws the rotation
     /// further in, so the path turns further than one press and the stick alone; and the
     /// rotation jumps on the tick of a press (since v1.0.0-rc6).
@@ -2464,7 +2514,9 @@ mod tests {
         };
         let (once, steady) = turned(false);
         let (spammed, jolt) = turned(true);
-        assert!(spammed > once + 5.0, "{spammed} degrees against {once}");
+        // 3 degrees since v1.0.0-rc.78 (5 before): the body no longer winds past `DRIFT_TAP_ROOM`, and
+        // the path tightens with it.
+        assert!(spammed > once + 3.0, "{spammed} degrees against {once}");
         assert!(
             jolt > steady + tuning().drift_tap_yaw * 0.6,
             "a jolt of {jolt} against {steady}"
@@ -3207,6 +3259,7 @@ mod tests {
         dash: false,
         air_roll: false,
         pitch: 0,
+        roll: 0,
         reset: Reset::None,
     };
 
@@ -4553,6 +4606,37 @@ mod tests {
     /// The figures are those of v0.1.55, before its tuning lost eleven numbers (v0.1.57,
     /// docs/simulation.md#fewer-drift-numbers): a change to the drift's code or to `car.ron`
     /// that moves them fails here, to be measured again and written down on purpose.
+    /// Pressed again in a drift, the shipped car snaps further across at once; again and again, it
+    /// never spins round (since v1.0.0-rc.78, the user's word "Ca doit être plus brusque quand spam la
+    /// drift").
+    #[test]
+    fn the_shipped_drift_snaps_on_every_press_and_never_spins() {
+        let tuning: CarTuning = ron::from_str(include_str!("../../server/data/car.ron")).unwrap();
+        let track = Track::build(&open_track()).unwrap();
+        let mut car = Car::new(Vec2::ZERO, 0.0);
+        for _ in 0..ticks(12.0) {
+            car.step(ACCELERATE, &tuning, &track);
+        }
+        for tick in 0..ticks(1.0) {
+            car.step(drifting_if(tick < 3), &tuning, &track);
+        }
+        let out = |car: &Car| car.body.abs().to_degrees();
+        let settled = out(&car);
+        let mut most = settled;
+        for tick in 0..ticks(3.0) {
+            car.step(drifting_if(tick % 9 < 3), &tuning, &track);
+            if tick == 5 {
+                assert!(out(&car) > settled + 12.0, "{} from {settled}", out(&car));
+            }
+            most = most.max(out(&car));
+        }
+        assert!(most > settled + 30.0 && most < 85.0, "{most}");
+    }
+
+    fn drifting_if(pressed: bool) -> CarInput {
+        CarInput::new(true, 1.0).with_drift(pressed)
+    }
+
     #[test]
     fn the_shipped_drift_keeps_its_measured_feel() {
         let tuning: CarTuning = ron::from_str(include_str!("../../server/data/car.ron")).unwrap();
@@ -4605,12 +4689,16 @@ mod tests {
         // Since v1.0.0-rc.63 the free slide is calmer, at the user's word "Quand on glisse [...] on
         // déporte encore trop et trop vite": the body half as far out at a quarter of a second and
         // 28 degrees at most rather than 45, the path turning 111 degrees in 1.5 s rather than 142.
-        for (seconds, body, path) in [(0.1, 6.2, 4.8), (0.25, 15.2, 12.7), (0.5, 27.0, 27.9)] {
+        // Since v1.0.0-rc.78, at the user's word "La voiture devrait rotationner plus vite sur son axe Z
+        // quand elle patine" and "Ca déporte encore un peu trop quand on drift", the body comes round
+        // half as fast again (23.5 degrees out at a quarter of a second rather than 15.2) and every path
+        // figure here is about 18 % smaller.
+        for (seconds, body, path) in [(0.1, 11.2, 4.0), (0.25, 23.5, 10.4), (0.5, 27.8, 22.9)] {
             let (b, p) = drift(3, seconds);
             near(&format!("tapped, body at {seconds} s"), b, body, 2.0);
             near(&format!("tapped, path at {seconds} s"), p, path, 2.0);
         }
-        near("tapped, path at 1.5 s", drift(3, 1.5).1, 89.1, 3.0);
+        near("tapped, path at 1.5 s", drift(3, 1.5).1, 73.1, 3.0);
         // Held, since v0.1.78: calmer than it was (94 degrees at 1 s), the body settling at 36
         // degrees instead of 55, no speed lost, and charging 1.7 times faster than a tap.
         // Since v1.0.0-rc.60 the button brakes: the path turns 84.8 degrees in that second rather
@@ -4627,7 +4715,7 @@ mod tests {
         // Since v1.0.0-rc.73 the car is 1.8 times faster, its curves 1.8 times wider, and the held
         // body closer to its travel (`drift_button_angle` 1.25, from the user's recording of Rocket
         // Racing, the body 30 to 40 degrees across): 36.6 degrees at 1 s, the path 63.0.
-        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 63.0, 3.0);
+        near("held, path at 1 s", drift(usize::MAX, 1.0).1, 52.4, 3.0);
         near("held, body at 1 s", drift(usize::MAX, 1.0).0, 36.6, 2.0);
         let held_for = |hold: usize| {
             let mut car = fast();
@@ -4655,7 +4743,7 @@ mod tests {
         // `steering_rate` 20, docs/simulation.md#the-phone-calibrated), so a drift broken into
         // has turned 33.6 degrees by half a second rather than 31.2.
         // At the speed of v1.0.0-rc.55, 40.6 degrees by half a second, the body slower to swing.
-        for (seconds, body, path) in [(0.5, 14.4, 36.2), (0.75, 26.6, 50.4)] {
+        for (seconds, body, path) in [(0.5, 20.3, 31.9), (0.75, 28.0, 44.4)] {
             let (b, p) = drift(0, seconds);
             near(&format!("broken into, body at {seconds} s"), b, body, 2.0);
             near(&format!("broken into, path at {seconds} s"), p, path, 2.0);
@@ -4682,7 +4770,7 @@ mod tests {
         near(
             "let go of, seconds",
             ticks_out as f32 * TICK_SECONDS,
-            0.43,
+            0.32,
             0.04,
         );
         let turned = wrap_angle(car.velocity.to_angle() - travel)
@@ -4707,8 +4795,9 @@ mod tests {
             "carried over, seconds",
             ticks_over as f32 * TICK_SECONDS,
             // 1.13 since v1.0.0-rc.67, the held body having further to swing back (0.92 before);
-            // 0.95 since v1.0.0-rc.73, held closer to its travel.
-            0.95,
+            // 0.95 since v1.0.0-rc.73, held closer to its travel; 0.60 since
+            // v1.0.0-rc.78, the body swinging faster.
+            0.60,
             0.04,
         );
         let off = off.into_inner();

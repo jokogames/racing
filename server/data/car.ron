@@ -125,8 +125,10 @@
     // enough past it for it to change anything.
     // 340 and 125 since v1.0.0-rc.48 (260 and 100 before): the pivot gathers and turns faster.
     // 200 and 60 since v1.0.0-rc.63 (340 and 110 before).
-    drift_swing_acceleration: 200.0,
-    drift_swing_rate: 60.0,
+    // 340 and 110 since v1.0.0-rc.78, the user's word "La voiture devrait rotationner plus vite sur
+    // son axe Z quand elle patine": the body comes round nearly twice as fast, no further out.
+    drift_swing_acceleration: 340.0,
+    drift_swing_rate: 110.0,
     // Radius of the curve the car drifts on with the stick fully to one side and the body swung
     // fully out, in meters: the curve tightens from the gripping car's to this one as the body
     // swings out. The stick is signed: centered runs straight and against the drift turns the
@@ -137,7 +139,9 @@
     // boost or the turbo, the curve opens with the speed, so a slide never turns faster than it
     // does at top speed. 80 since v1.0.0-rc.69 (64), the user's word after trying the hops: "On va
     // encore trop / trop vite, dans la direction ou on drift".
-    drift_radius_tight: 144.0,
+    // 144 since v1.0.0-rc.73 with the speed; 176 since v1.0.0-rc.78, "Ca déporte encore un peu trop
+    // quand on drift": the travel leaves toward the drift's side about a fifth slower.
+    drift_radius_tight: 176.0,
     // Holding the drift button multiplies the drift radius by this: it tightens the turn beyond
     // what the stick alone gives. Held with the stick well against the drift, it carries the drift
     // over to the other side, charge and all, through an S.
@@ -308,7 +312,8 @@
     // angle.
     // 170 since v1.0.0-rc.48 (130 before): thrown, the body is round sooner.
     // 70 since v1.0.0-rc.63, see drift_angle.
-    drift_kick_swing: 70.0,
+    // 125 since v1.0.0-rc.78, see drift_swing_rate.
+    drift_kick_swing: 125.0,
     // Since v1.0.0-rc6, the user's word "Quand on spam le drift en virage, ça doit faire des à-coups
     // supplémentaires": every new press during a drift, the stick into it, throws the rotation
     // further in by drift_tap_yaw and the body by drift_tap_swing (degrees per second; 36 and 130
@@ -316,9 +321,14 @@
     // un à-coup"; 30 and 60 before: the body swings more than twice as hard, the line little more,
     // since the drifting test laps graze the walls past about 36), and the car's weight takes them
     // back. A press against the turn ends the drift and straightens the car.
-    drift_tap_yaw: 36.0,
+    // 45 since v1.0.0-rc.78, with the swing below, the user's word "Ca doit être plus brusque quand
+    // spam la drift (refaire drift alors qu'on est en drift)".
+    drift_tap_yaw: 45.0,
     // drift_tap_swing 80 since v1.0.0-rc.63, in step with the smaller angle.
-    drift_tap_swing: 80.0,
+    // 180 since v1.0.0-rc.78: the body is thrown at that rate at once, 15 degrees further out in a
+    // tenth of a second rather than 7, and less the further out it already is, so pressed again and
+    // again it no longer comes round past 90 degrees (`DRIFT_TAP_ROOM`).
+    drift_tap_swing: 180.0,
 
     // Walls. The bounce is the share of the impact speed that comes back, from 0 to 1. The impact
     // friction is the speed along the wall a hit takes, per m/s it takes into it: a graze costs

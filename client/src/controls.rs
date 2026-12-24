@@ -421,7 +421,7 @@ fn player_input(
 
     let mut dash = keyboard.any_pressed(bindings.dash.keys());
     let mut air_roll = keyboard.any_pressed(bindings.air_roll.keys());
-    // On the keyboard the Air Roll dives on the accelerator and holds up on S.
+    // On the keyboard the Air Roll dives on the accelerator and holds up on S, inverted by default.
     let mut pitch = if air_roll {
         f32::from(u8::from(keyboard.any_pressed(bindings.accelerate.keys())))
             - f32::from(u8::from(keyboard.pressed(KeyCode::KeyS)))
@@ -445,6 +445,11 @@ fn player_input(
         right |= bindings.steer_right.held_on(gamepad);
     }
     steer += digital.steer(left, right, seconds);
+    // Only while it rolls: a dodge goes where the stick points.
+    if air_roll && bindings.invert_pitch {
+        pitch = -pitch;
+    }
+    let roll = if bindings.invert_roll { -steer } else { steer };
 
     CarInput::new(accelerate, steer)
         .with_drift(drift)
@@ -453,6 +458,7 @@ fn player_input(
         .with_thrust(thrust)
         .with_dash(dash)
         .with_air_roll(air_roll, pitch)
+        .with_roll(if air_roll { roll } else { 0.0 })
 }
 
 /// A stick resting this far off center does not steer: a worn one rests a little off it.

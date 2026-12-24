@@ -22,6 +22,7 @@ use super::widgets::{
     ButtonKind, ButtonLabel, button, hint, hint_row, panel, set_text, text_field,
 };
 use crate::bindings::{Action, Bindable, Bindings, Input};
+use crate::i18n::tr;
 use crate::lobby::Ladder;
 use crate::net::{Connection, Network};
 use crate::preferences::{Preferences, StoredPreferences};
@@ -102,6 +103,8 @@ struct BindButton {
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Choice {
     Vibration,
+    Roll,
+    Pitch,
     Side,
     Size,
     Steering,
@@ -111,6 +114,8 @@ impl Choice {
     fn label(self) -> &'static str {
         match self {
             Self::Vibration => "Vibration",
+            Self::Roll => "Air Roll, left and right",
+            Self::Pitch => "Air Roll, up and down",
             Self::Side => "Steering thumb",
             Self::Size => "Size of the controls",
             Self::Steering => "Steering",
@@ -120,6 +125,8 @@ impl Choice {
     fn help(self) -> &'static str {
         match self {
             Self::Vibration => "On hits, drifts and boosts.",
+            Self::Roll => "Inverted, it rolls against the stick.",
+            Self::Pitch => "Inverted, forward lifts the nose.",
             Self::Side => "The other thumb accelerates.",
             Self::Size => "How far the thumbs travel.",
             Self::Steering => "How far the thumb rolls for full lock.",
@@ -127,9 +134,12 @@ impl Choice {
     }
 
     fn value(self, preferences: &Preferences) -> &'static str {
+        let inverted = |on: bool| if on { "INVERTED" } else { "NORMAL" };
         match self {
             Self::Vibration if preferences.vibration => "ON",
             Self::Vibration => "OFF",
+            Self::Roll => inverted(preferences.controls.invert_roll),
+            Self::Pitch => inverted(preferences.controls.invert_pitch),
             Self::Side if preferences.touch.swapped => "RIGHT",
             Self::Side => "LEFT",
             Self::Size => preferences.touch.size.label(),
@@ -140,6 +150,8 @@ impl Choice {
     fn step(self, preferences: &mut Preferences) {
         match self {
             Self::Vibration => preferences.vibration = !preferences.vibration,
+            Self::Roll => preferences.controls.invert_roll = !preferences.controls.invert_roll,
+            Self::Pitch => preferences.controls.invert_pitch = !preferences.controls.invert_pitch,
             Self::Side => preferences.touch.swapped = !preferences.touch.swapped,
             Self::Size => preferences.touch.size = preferences.touch.size.next(),
             Self::Steering => preferences.touch.steering = preferences.touch.steering.next(),
@@ -540,8 +552,25 @@ fn spawn_dialog(
                 TextColor(theme::TEXT_DIM),
             ));
         });
-        let row = choice_row(commands, fonts, Choice::Vibration, touchscreen);
-        commands.entity(card).add_child(row.0);
+        // Side by side, so the dialog still fits a screen 720 high.
+        let choices = commands
+            .spawn(Node {
+                column_gap: px(28),
+                ..default()
+            })
+            .id();
+        commands.entity(card).add_child(choices);
+        for choice in [Choice::Roll, Choice::Pitch, Choice::Vibration] {
+            let row = choice_row(commands, fonts, choice, touchscreen);
+            commands
+                .entity(row.0)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.flex_grow = 1.0;
+                    node.flex_basis = px(0);
+                });
+            commands.entity(choices).add_child(row.0);
+        }
 
         // The server: a host is enough. Not on a phone, whose page already came from its server,
         // and not over a race, which changing it would end.
@@ -676,12 +705,12 @@ fn choice_row(
             },
             children![
                 (
-                    Text::new(choice.label()),
+                    Text::new(tr(choice.label())),
                     fonts.text(16.5, 600),
                     TextColor(theme::TEXT),
                 ),
                 (
-                    Text::new(choice.help()),
+                    Text::new(tr(choice.help())),
                     fonts.text(13.0, 400),
                     TextColor(theme::TEXT_FAINT),
                 ),
@@ -734,7 +763,7 @@ fn refresh(
         set(children, label);
     }
     for (choice, children) in &choices {
-        set(children, choice.value(preferences));
+        set(children, tr(choice.value(preferences)));
     }
 
     let (line, color) = match waiting {
@@ -895,6 +924,13 @@ mod tests {
         assert_eq!(Choice::Vibration.value(&preferences), "OFF");
         Choice::Vibration.step(&mut preferences);
         assert_eq!(Choice::Vibration.value(&preferences), "ON");
+
+        // Inverted by default since v1.0.0-rc.78, the user's word.
+        for choice in [Choice::Roll, Choice::Pitch] {
+            assert_eq!(choice.value(&preferences), "INVERTED");
+            choice.step(&mut preferences);
+            assert_eq!(choice.value(&preferences), "NORMAL");
+        }
 
         assert_eq!(Choice::Side.value(&preferences), "LEFT");
         Choice::Side.step(&mut preferences);

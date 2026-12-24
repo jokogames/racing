@@ -191,6 +191,11 @@ pub struct Bindings {
     pub give_up: Binding,
     /// Shows or hides the standings (since v0.1.70).
     pub standings: Binding,
+    /// Whether the Air Roll turns the car against the stick, left and right, and up and down: the
+    /// stick pushed forward lifts the nose and holds the car up (since v1.0.0-rc.78, both by default,
+    /// the user's word "Inverse les axes du air roll par défaut et propose l'option").
+    pub invert_roll: bool,
+    pub invert_pitch: bool,
     /// Which defaults the gamepad buttons were saved under: before 2, the ones v0.1.70 changed for
     /// the layout of Rocket Racing, which are put in place of the old (see
     /// [`Bindings::migrated`]). Not in a file saved before it, so 0 there.
@@ -231,6 +236,8 @@ impl Default for Bindings {
             reset_standing: only(KeyCode::KeyT, GamepadButton::DPadUp),
             give_up: only(KeyCode::KeyG, GamepadButton::LeftThumb),
             standings: only(KeyCode::KeyL, GamepadButton::Select),
+            invert_roll: true,
+            invert_pitch: true,
             version: BINDINGS_VERSION,
         }
     }
