@@ -41,6 +41,7 @@ use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, button, hint, panel};
 use crate::car_model::{CarModel, NEONS, PAINTS};
+use crate::i18n::{tr, trf};
 use crate::lobby::PlayerProgress;
 use crate::net::Network;
 use crate::preferences::{LookPreference, StoredPreferences};
@@ -356,7 +357,7 @@ fn spawn_garage(
             ))
             .with_children(|rail| {
                 rail.spawn((
-                    Text::new("GARAGE"),
+                    Text::new(tr("GARAGE")),
                     fonts.display(pick(46.0, 26.0)),
                     TextColor(theme::TEXT),
                     TextShadow {
@@ -610,7 +611,7 @@ fn fill_tab(
             .id();
         commands.entity(content).add_child(section);
         commands.entity(section).with_child((
-            Text::new(*title),
+            Text::new(tr(title)),
             fonts.caption(pick(12.0, 10.0)),
             theme::CAPTION_SPACING,
             TextColor(theme::NEON),
@@ -927,16 +928,22 @@ fn show_info(
         .iter()
         .find_map(|(_, part)| locked_until(*part, part.get(look), xp));
     let (line, color) = match locked {
-        Some(level) => (format!("REACH LEVEL {level} TO RACE WITH IT"), theme::AMBER),
+        Some(level) => (
+            trf("REACH LEVEL {level} TO RACE WITH IT", &[("level", &level)]),
+            theme::AMBER,
+        ),
         None => match tab.0 {
-            Tab::Car => (CarModel::of(look.model).blurb().to_owned(), theme::TEXT_DIM),
-            Tab::Marks => (
-                "Left on the road by every drift, all race long, seen by everyone.".to_owned(),
+            Tab::Car => (
+                tr(CarModel::of(look.model).blurb()).to_owned(),
                 theme::TEXT_DIM,
             ),
-            Tab::Turbo => ("How a turbo charge burns.".to_owned(), theme::TEXT_DIM),
+            Tab::Marks => (
+                tr("Left on the road by every drift, all race long, seen by everyone.").to_owned(),
+                theme::TEXT_DIM,
+            ),
+            Tab::Turbo => (tr("How a turbo charge burns.").to_owned(), theme::TEXT_DIM),
             Tab::Horn => (
-                "H, or X on a gamepad, in a race.".to_owned(),
+                tr("H, or X on a gamepad, in a race.").to_owned(),
                 theme::TEXT_DIM,
             ),
             Tab::Paint => (String::new(), theme::TEXT_DIM),
@@ -1034,7 +1041,7 @@ fn show_tab_values(chosen: Res<Chosen>, mut values: Query<(&TabValue, &mut Text)
 fn show_level(progress: Res<PlayerProgress>, mut lines: Query<&mut Text, With<LevelLine>>) {
     let xp = xp_of(&progress);
     let wanted = if rewards::OPEN_TESTING {
-        "OPEN TESTING  ·  ALL UNLOCKED".to_owned()
+        tr("OPEN TESTING  ·  ALL UNLOCKED").to_owned()
     } else {
         format!(
             "LEVEL {}  ·  {}%",

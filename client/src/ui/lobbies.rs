@@ -23,6 +23,7 @@ use super::widgets::{
     Badge, BadgeDot, BadgeText, ButtonKind, ButtonLabel, Selectable, TouchTravel, badge, button,
     hint, hint_row, panel, set_badge,
 };
+use crate::i18n::{tr, trf};
 use crate::lobby::{LobbyList, Notice, OnlinePlayers, Tracks};
 use crate::net::{Connection, NetEvent, Network};
 use crate::screen::{AfterLobby, Screen};
@@ -179,7 +180,7 @@ fn spawn_browser(
     };
     let caption = |text: &str| {
         (
-            Text::new(text),
+            Text::new(tr(text)),
             fonts.caption(13.5),
             theme::CAPTION_SPACING,
             TextColor(theme::TITLE),
@@ -214,7 +215,7 @@ fn spawn_browser(
             })
             .with_children(|header| {
                 header.spawn((
-                    Text::new("LOBBIES"),
+                    Text::new(tr("LOBBIES")),
                     fonts.display(pick(50.0, 34.0)),
                     TextColor(theme::TEXT),
                     TextShadow {
@@ -402,12 +403,14 @@ fn spawn_browser(
                             },
                             children![
                                 (
-                                    Text::new("NO LOBBY YET"),
+                                    Text::new(tr("NO LOBBY YET")),
                                     fonts.display(34.0),
                                     TextColor(theme::TEXT_DIM),
                                 ),
                                 (
-                                    Text::new("Create one, and your friends will find it here."),
+                                    Text::new(tr(
+                                        "Create one, and your friends will find it here."
+                                    )),
                                     fonts.text(16.0, 400),
                                     TextColor(theme::TEXT_FAINT),
                                 ),
@@ -461,7 +464,7 @@ fn spawn_browser(
                     .with_children(|details| {
                         details.spawn((
                             Detail::Placeholder,
-                            Text::new("Select a lobby to see who is in it."),
+                            Text::new(tr("Select a lobby to see who is in it.")),
                             fonts.text(15.0, 400),
                             TextColor(theme::TEXT_FAINT),
                             Node {
@@ -713,13 +716,22 @@ pub fn status_badge(summary: &LobbySummary, elapsed: f64) -> (String, Color) {
             summary.settings.min_players
         ),
         LobbyStatus::Starting { remaining_ms } => {
-            format!("ON THE GRID  {}", seconds_left(remaining_ms, elapsed))
+            format!(
+                "{}  {}",
+                tr("ON THE GRID"),
+                seconds_left(remaining_ms, elapsed)
+            )
         }
         // Lap 0: the leader has not reached the start line yet.
         LobbyStatus::Racing { lap } => {
-            format!("RACING  LAP {}/{}", lap.max(1), summary.settings.laps)
+            format!(
+                "{} {}/{}",
+                tr("RACING  LAP"),
+                lap.max(1),
+                summary.settings.laps
+            )
         }
-        LobbyStatus::Results { .. } => "RESULTS".into(),
+        LobbyStatus::Results { .. } => tr("RESULTS").into(),
     };
     (label, status_color(summary.status))
 }
@@ -741,18 +753,21 @@ fn status_description(summary: &LobbySummary, elapsed: f64) -> String {
             let missing =
                 usize::from(summary.settings.min_players).saturating_sub(summary.players.len());
             match missing {
-                1 => "Waiting for one more player to start a race.".into(),
-                missing => format!("Waiting for {missing} more players to start a race."),
+                1 => tr("Waiting for one more player to start a race.").into(),
+                missing => trf(
+                    "Waiting for {missing} more players to start a race.",
+                    &[("missing", &missing)],
+                ),
             }
         }
-        LobbyStatus::Starting { remaining_ms } => format!(
-            "The cars are on the grid, the race starts in {} s. Join now to take part.",
-            seconds_left(remaining_ms, elapsed)
+        LobbyStatus::Starting { remaining_ms } => trf(
+            "The cars are on the grid, the race starts in {seconds} s. Join now to take part.",
+            &[("seconds", &seconds_left(remaining_ms, elapsed))],
         ),
         LobbyStatus::Racing { .. } => {
-            "A race is on: you will watch it, then race in the next one.".into()
+            tr("A race is on: you will watch it, then race in the next one.").into()
         }
-        LobbyStatus::Results { .. } => "The race just ended. Join now for the next one.".into(),
+        LobbyStatus::Results { .. } => tr("The race just ended. Join now for the next one.").into(),
     }
 }
 
@@ -993,7 +1008,7 @@ fn update_details(
 
     let full = summary.players.len() >= usize::from(summary.settings.max_players);
     let racing = matches!(summary.status, LobbyStatus::Racing { .. });
-    let label = if joining.0 {
+    let label = tr(if joining.0 {
         "JOINING…"
     } else if full {
         "LOBBY FULL"
@@ -1001,7 +1016,7 @@ fn update_details(
         "JOIN AND WATCH"
     } else {
         "JOIN"
-    };
+    });
     for (button, children, disabled) in &join_buttons {
         for child in children {
             if let Ok(mut text) = labels.get_mut(*child)
@@ -1051,7 +1066,7 @@ fn update_online_players(
         })
         .collect();
 
-    let caption = format!("PLAYERS ONLINE  {}", chips.len());
+    let caption = format!("{}  {}", tr("PLAYERS ONLINE"), chips.len());
     for mut text in &mut captions {
         if text.0 != caption {
             text.0 = caption.clone();
@@ -1124,7 +1139,7 @@ fn spawn_chip(commands: &mut Commands, fonts: &Fonts, chip: &Chip) -> Entity {
         .id();
     if chip.guest {
         commands.entity(chip_entity).with_child((
-            Text::new("GUEST"),
+            Text::new(tr("GUEST")),
             fonts.caption(12.0),
             theme::CAPTION_SPACING,
             TextColor(theme::TEXT_DIM),

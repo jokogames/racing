@@ -176,7 +176,7 @@ fn server_line(network: &Network) -> String {
 /// A caption over a field or a panel.
 fn caption(fonts: &Fonts, text: &str) -> impl Bundle {
     (
-        Text::new(text),
+        Text::new(tr(text)),
         fonts.caption(13.0),
         theme::CAPTION_SPACING,
         TextColor(theme::TITLE),
@@ -467,7 +467,7 @@ fn spawn_login(
             // cacheras la version et joko games pour l'instant. Par contre ajoute un simple
             // crafted by Claude Opus").
             menu.spawn((
-                Text::new("CRAFTED BY CLAUDE OPUS"),
+                Text::new(tr("CRAFTED BY CLAUDE OPUS")),
                 fonts.caption(pick(13.0, 10.0)),
                 theme::CAPTION_SPACING,
                 TextColor(theme::TEXT_FAINT),
@@ -974,7 +974,7 @@ fn carry_out_intent(
         }
         *intent = Intent::None;
         if ladder.leaderboard.is_empty() {
-            notice.show(EMPTY_LADDER, time.elapsed_secs_f64());
+            notice.show(tr(EMPTY_LADDER), time.elapsed_secs_f64());
         } else {
             leaderboard.open = true;
         }
@@ -1305,7 +1305,7 @@ fn shown(account: Option<&str>, _mode: LoginMode) -> Shown {
 /// What the line under the fields says, and in which color.
 fn help(shown: Shown, mode: LoginMode, name: &str, password: &str) -> (String, Color) {
     match shown {
-        Shown::SignedIn => ("Signed in on this device.".into(), theme::TEXT_FAINT),
+        Shown::SignedIn => (tr("Signed in on this device.").into(), theme::TEXT_FAINT),
         Shown::Guest => (
             // Nothing: the ranked button already says a guest must sign in for it.
             String::new(),
@@ -1319,15 +1319,15 @@ fn help(shown: Shown, mode: LoginMode, name: &str, password: &str) -> (String, C
                 } else {
                     "Your account name and password, then SIGN IN."
                 };
-                (text.into(), theme::TEXT_DIM)
+                (tr(text).into(), theme::TEXT_DIM)
             } else if name.trim() != name {
                 (
-                    "A name can't start or end with a space.".into(),
+                    tr("A name can't start or end with a space.").into(),
                     theme::AMBER,
                 )
             } else if !is_valid_nickname(name) {
                 (
-                    "A name can't contain control characters.".into(),
+                    tr("A name can't contain control characters.").into(),
                     theme::AMBER,
                 )
             } else if mode == LoginMode::Create
@@ -1340,7 +1340,7 @@ fn help(shown: Shown, mode: LoginMode, name: &str, password: &str) -> (String, C
                 )
             } else if mode == LoginMode::Create {
                 (
-                    "This is how other players will see you.".into(),
+                    tr("This is how other players will see you.").into(),
                     theme::TEXT_FAINT,
                 )
             } else {
@@ -1465,7 +1465,7 @@ fn update_login(
     };
     let now = time.elapsed_secs_f64();
     let label = ladder.queue.map_or_else(
-        || RANKED_LABEL.to_owned(),
+        || tr(RANKED_LABEL).to_owned(),
         |queue| searching_label(now - queue.since),
     );
     for (_, _, _, _, children, _) in action_buttons.iter().filter(|button| button.2) {
@@ -1526,11 +1526,11 @@ fn update_login(
     let ready = request(account.as_deref(), *mode, &guest_name.0, &name, &password).is_some();
     // Signing in is its own press: until it is done, nothing takes an account anywhere.
     let signing_in = shown == Shown::Account;
-    let sign_in_label = if *mode == LoginMode::Create {
+    let sign_in_label = tr(if *mode == LoginMode::Create {
         "CREATE ACCOUNT"
     } else {
         "SIGN IN"
-    };
+    });
     for (button, disabled, _, _, children, _) in action_buttons.iter().filter(|button| button.3) {
         for child in children {
             if let Ok(mut text) = texts.p3().get_mut(*child) {
@@ -1621,19 +1621,21 @@ fn set(text: &mut Text, value: String) {
 fn rejection_text(reason: &RejectReason) -> String {
     match reason {
         RejectReason::ProtocolMismatch { server_version } if *server_version > PROTOCOL_VERSION => {
-            "The server runs a newer version of the game: update yours.".into()
+            tr("The server runs a newer version of the game: update yours.").into()
         }
         RejectReason::ProtocolMismatch { .. } => {
-            "The server runs an older version of the game.".into()
+            tr("The server runs an older version of the game.").into()
         }
-        RejectReason::InvalidNickname => "The server refused this name.".into(),
-        RejectReason::AuthenticationFailed => "The server could not verify your identity.".into(),
+        RejectReason::InvalidNickname => tr("The server refused this name.").into(),
+        RejectReason::AuthenticationFailed => {
+            tr("The server could not verify your identity.").into()
+        }
         // Said to the connection that was replaced: the newest one of a player wins.
         RejectReason::AlreadyConnected => {
-            "You connected again from another window, which took over from this one.".into()
+            tr("You connected again from another window, which took over from this one.").into()
         }
         RejectReason::NotSignedIn => "This device is signed out: sign in again.".into(),
-        RejectReason::WrongPassword => "Wrong account name or password.".into(),
+        RejectReason::WrongPassword => tr("Wrong account name or password.").into(),
         RejectReason::NameTaken => "This name is taken: pick another, or sign in.".into(),
         RejectReason::InvalidPassword => {
             format!("A password needs {MIN_PASSWORD_CHARS} to {MAX_PASSWORD_CHARS} characters.")

@@ -25,6 +25,7 @@ use super::widgets::{
     ButtonKind, ButtonLabel, Selectable, Stepper, StepperValue, button, hint, hint_row, panel,
     step_button, text_field,
 };
+use crate::i18n::tr;
 use crate::lobby::{Notice, Tracks};
 use crate::net::{Connection, NetEvent, Network};
 use crate::preferences::{DEFAULT_TRACK, LobbyPreferences, StoredPreferences};
@@ -203,7 +204,7 @@ fn spawn_dialog(
         .id();
     commands.entity(card).with_children(|card| {
         card.spawn((
-            Text::new("CREATE A LOBBY"),
+            Text::new(tr("CREATE A LOBBY")),
             fonts.display(pick(40.0, 28.0)),
             TextColor(theme::TEXT),
             TextShadow {
@@ -216,7 +217,7 @@ fn spawn_dialog(
             },
         ));
         card.spawn((
-            Text::new("NAME"),
+            Text::new(tr("NAME")),
             fonts.caption(13.5),
             theme::CAPTION_SPACING,
             TextColor(theme::TITLE),
@@ -328,7 +329,7 @@ fn spawn_dialog(
                 .id();
             commands.entity(row).with_children(|column| {
                 column.spawn((
-                    Text::new(label.to_uppercase()),
+                    Text::new(tr(label).to_uppercase()),
                     fonts.caption(12.5),
                     theme::CAPTION_SPACING,
                     TextColor(theme::TEXT_DIM),
@@ -382,12 +383,12 @@ fn spawn_dialog(
                 },
                 children![
                     (
-                        Text::new(label),
+                        Text::new(tr(label)),
                         fonts.text(16.5, 600),
                         TextColor(theme::TEXT),
                     ),
                     (
-                        Text::new(touchscreen.pick(help, "")),
+                        Text::new(tr(touchscreen.pick(help, ""))),
                         fonts.text(13.0, 400),
                         TextColor(theme::TEXT_FAINT),
                     ),
@@ -512,12 +513,14 @@ fn spawn_dialog(
             ))
             .with_children(|panel| {
                 panel.spawn((
-                    Text::new("HANDLING"),
+                    Text::new(tr("HANDLING")),
                     fonts.display(26.0),
                     TextColor(theme::TEXT),
                 ));
                 panel.spawn((
-                    Text::new("This lobby's car, against the server's. 100 % changes nothing."),
+                    Text::new(tr(
+                        "This lobby's car, against the server's. 100 % changes nothing.",
+                    )),
                     fonts.text(12.5, 400),
                     TextColor(theme::TEXT_FAINT),
                     Node {
@@ -550,7 +553,7 @@ fn spawn_dialog(
                 .id();
             commands.entity(row).with_children(|row_content| {
                 row_content.spawn((
-                    Text::new(*label),
+                    Text::new(tr(label)),
                     fonts.caption(12.5),
                     theme::CAPTION_SPACING,
                     TextColor(theme::TEXT_DIM),
@@ -791,11 +794,11 @@ fn update_dialog(
     }
 
     let enabled = valid && track.is_some() && !dialog.creating;
-    let label = if dialog.creating {
+    let label = tr(if dialog.creating {
         "CREATING…"
     } else {
         "CREATE LOBBY"
-    };
+    });
     for (button, children, disabled) in &confirm_buttons {
         for child in children {
             if let Ok(mut text) = labels.get_mut(*child)

@@ -18,6 +18,8 @@ mod lobby;
 mod net;
 mod nickname;
 mod palette;
+#[cfg(target_os = "android")]
+mod phone;
 mod polish;
 mod prediction;
 mod preferences;

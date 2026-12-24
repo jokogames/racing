@@ -269,6 +269,7 @@ fn held_actions(
     leave_dialog: Res<LeaveDialog>,
     gamepads: Query<&Gamepad>,
     keyboard: Res<ButtonInput<KeyCode>>,
+    touch: Res<TouchControls>,
     preferences: Res<StoredPreferences>,
     time: Res<Time>,
     network: Res<Network>,
@@ -277,7 +278,9 @@ fn held_actions(
     let bindings = &preferences.get().controls;
     let down = |action: Action| {
         let binding = bindings.of(action);
-        keyboard.any_pressed(binding.keys()) || gamepads.iter().any(|pad| binding.held_on(pad))
+        keyboard.any_pressed(binding.keys())
+            || gamepads.iter().any(|pad| binding.held_on(pad))
+            || (action == Action::ResetAsPassed && touch.resetting())
     };
     let pressed = |action: Action| {
         let binding = bindings.of(action);
@@ -345,7 +348,7 @@ fn held_actions(
 #[derive(Resource, Default)]
 pub struct OwnHonk(pub bool);
 
-/// Sounds the horn on a press of its key, its button or the touch cross's horn branch, while the
+/// Sounds the horn on a press of its key, its button or the touch controls' horn button, while the
 /// player has a car and is not asking to leave. The server spaces honks out; so does this, for
 /// the sound played at once.
 #[allow(clippy::too_many_arguments)]
@@ -419,7 +422,7 @@ fn player_input(
     let mut thrust = keyboard.any_pressed(bindings.thrust.keys()) || touch.jumping();
     let mut steer: f32 = touch.steer();
 
-    let mut dash = keyboard.any_pressed(bindings.dash.keys());
+    let mut dash = keyboard.any_pressed(bindings.dash.keys()) || touch.dashing();
     let mut air_roll = keyboard.any_pressed(bindings.air_roll.keys());
     // On the keyboard the Air Roll dives on the accelerator and holds up on S, inverted by default.
     let mut pitch = if air_roll {
@@ -428,6 +431,11 @@ fn player_input(
     } else {
         0.0
     };
+    // On a touchscreen the thumb steers and rolls at once.
+    if let Some(push) = touch.air_roll() {
+        air_roll = true;
+        pitch += push;
+    }
     let mut left = keyboard.any_pressed(bindings.steer_left.keys());
     let mut right = keyboard.any_pressed(bindings.steer_right.keys());
     for gamepad in gamepads {

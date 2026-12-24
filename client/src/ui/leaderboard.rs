@@ -8,6 +8,7 @@ use racing_protocol::ranked::{LeaderboardEntry, Tier};
 use super::navigation::MenuInput;
 use super::theme::{self, Fonts};
 use super::widgets::{ButtonKind, button, panel};
+use crate::i18n::tr;
 use crate::lobby::Ladder;
 use crate::screen::Screen;
 
@@ -111,7 +112,7 @@ fn show(
             ))
             .with_children(|card| {
                 card.spawn((
-                    Text::new("LEADERBOARD"),
+                    Text::new(tr("LEADERBOARD")),
                     fonts.display(28.0),
                     TextColor(theme::TEXT),
                     Node {
@@ -121,7 +122,7 @@ fn show(
                 ));
                 if ladder.leaderboard.is_empty() {
                     card.spawn((
-                        Text::new("No ranked race has been played yet."),
+                        Text::new(tr("No ranked race has been played yet.")),
                         fonts.text(15.5, 400),
                         TextColor(theme::TEXT_DIM),
                     ));

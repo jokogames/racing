@@ -338,7 +338,7 @@
         <p class="tagline"><span lang="en">Online arcade racing at full speed. <strong>No brakes.</strong> Drift to charge a boost, jump and fly over the void, race fifteen others through a neon city at night.</span><span lang="fr">Course arcade en ligne à pleine vitesse. <strong>Sans frein.</strong> Drifte pour charger un boost, saute et vole au-dessus du vide, affronte quinze autres pilotes dans une ville néon, la nuit.</span></p>
         <div class="menu">
           <a class="button primary" href="play/"><span lang="en">Play now <span class="sub">IN THE BROWSER</span></span><span lang="fr">Jouer <span class="sub">DANS LE NAVIGATEUR</span></span></a>
-          <a class="button secondary" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span> <span class="sub">WINDOWS · LINUX · MACOS</span></a>
+          <a class="button secondary" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span> <span class="sub">WINDOWS · LINUX · MACOS · ANDROID</span></a>
         </div>
         <div class="chips">
           <span class="chip"><span lang="en">Free</span><span lang="fr">Gratuit</span></span>
@@ -455,7 +455,7 @@
         </div>
         <div class="menu">
           <a class="button primary" href="play/"><span lang="en">Play now <span class="sub">IN THE BROWSER</span></span><span lang="fr">Jouer <span class="sub">DANS LE NAVIGATEUR</span></span></a>
-          <a class="button secondary" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span> <span class="sub">WINDOWS · LINUX · MACOS</span></a>
+          <a class="button secondary" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span> <span class="sub">WINDOWS · LINUX · MACOS · ANDROID</span></a>
         </div>
       </div>
     </section>
@@ -464,19 +464,6 @@
   <p class="credits"><span lang="en">Every line of code written by Claude. Font: Saira</span><span lang="fr">Chaque ligne de code écrite par Claude. Police : Saira</span> (<a href="fonts/OFL.txt">SIL OFL</a>).</p>
   <footer class="site-footer" data-joko-footer></footer>
 
-  <script>
-    // Not offered on phones and tablets (since v1.0.0-rc.38): the play buttons say so.
-    const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
-    if (touchOnly || /Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent)) {
-      for (const play of document.querySelectorAll('a[href="play/"]')) {
-        play.removeAttribute("href");
-        play.classList.add("off");
-        const t = (en, fr) => (window.Joko ? Joko.t(en, fr) : en);
-        play.innerHTML = play.classList.contains("small") ? t("On a computer", "Sur ordinateur")
-          : t('Play on a computer <span class="sub">NOT ON PHONES</span>', 'Jouer sur ordinateur <span class="sub">PAS SUR TÉLÉPHONE</span>');
-      }
-    }
-  </script>
   <script>
     // The countdown to the release, midnight UTC on January 1, 2027.
     (function () {

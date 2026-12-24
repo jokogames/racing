@@ -27,6 +27,7 @@ use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, button, panel, small_hint, small_hint_row};
 use crate::bindings::{Action, Input};
 use crate::camera::MainCamera;
+use crate::i18n::{Lang, lang, tr, trf};
 use crate::latency::{Latency, LatencyOverlay};
 use crate::lobby::{CurrentLobby, Membership, Tracks, leave_lobby};
 use crate::net::Network;
@@ -568,7 +569,7 @@ fn spawn_hud(
                         TextColor(theme::AMBER),
                     ));
                 give_up.spawn((
-                    Text::new("GIVING UP…"),
+                    Text::new(tr("GIVING UP…")),
                     fonts.caption(pick(15.0, 12.0)),
                     theme::CAPTION_SPACING,
                     TextColor(theme::AMBER),
@@ -932,9 +933,9 @@ fn update_hud(
             let left = (ASTRAY_SECONDS - car.astray).max(0.0);
             let count = (left / (ASTRAY_SECONDS / 3.0)).ceil().clamp(1.0, 3.0);
             let label = if car.is_airborne() {
-                "OFF TRACK"
+                tr("OFF TRACK")
             } else {
-                "MISSED CHECKPOINT"
+                tr("MISSED CHECKPOINT")
             };
             model.shown.insert(Block::StartGrade);
             model.text(Slot::StartGrade, format!("{count:.0}"), theme::MAGENTA);
@@ -945,9 +946,9 @@ fn update_hud(
         {
             // Quietly, under the lap, and fading out: the gate's number is not said.
             let (label, color) = if fell {
-                ("BACK ON TRACK", theme::MAGENTA)
+                (tr("BACK ON TRACK"), theme::MAGENTA)
             } else {
-                ("CHECKPOINT", theme::GREEN)
+                (tr("CHECKPOINT"), theme::GREEN)
             };
             let fade = (1.0 - ((now - since) / GATE_FLASH_SECONDS).powi(2)).clamp(0.0, 1.0);
             model.text(Slot::GateNotice, label, color.with_alpha(0.85 * fade));
@@ -1140,7 +1141,7 @@ fn build_model(
     }
 
     let Some(state) = &membership.state else {
-        model.text(Slot::Title, "JOINING…", theme::TEXT);
+        model.text(Slot::Title, tr("JOINING…"), theme::TEXT);
         return model;
     };
     // The player's own timeline while their car is predicted, so the lights turn green when their
@@ -1158,13 +1159,24 @@ fn build_model(
                 // Opened by quick play: the race comes whether or not anyone else does.
                 Some(tick) => {
                     let seconds = seconds_until(*tick).ceil().max(0.0);
-                    model.text(Slot::Title, format!("RACE IN {seconds}"), theme::TEXT);
-                    model.text(Slot::Subtitle, "Looking for other players", theme::TEXT_DIM);
+                    model.text(
+                        Slot::Title,
+                        trf("RACE IN {seconds}", &[("seconds", &seconds)]),
+                        theme::TEXT,
+                    );
+                    model.text(
+                        Slot::Subtitle,
+                        tr("Looking for other players"),
+                        theme::TEXT_DIM,
+                    );
                 }
                 None => {
-                    model.text(Slot::Title, "WAITING FOR PLAYERS", theme::TEXT);
+                    model.text(Slot::Title, tr("WAITING FOR PLAYERS"), theme::TEXT);
                     let (players, needed) = (state.players.len(), settings.min_players);
-                    let count = format!("{players} of {needed} players");
+                    let count = trf(
+                        "{players} of {needed} players",
+                        &[("players", &players), ("needed", &needed)],
+                    );
                     model.text(Slot::Subtitle, count, theme::TEXT_DIM);
                 }
             }
@@ -1195,7 +1207,7 @@ fn build_model(
                     let laps = settings.laps;
                     let details = format!(
                         "{laps} {}  ·  {:.2} KM",
-                        if laps == 1 { "LAP" } else { "LAPS" },
+                        tr(if laps == 1 { "LAP" } else { "LAPS" }),
                         track_length / 1000.0
                     );
                     model.text(
@@ -1217,7 +1229,7 @@ fn build_model(
                 let (label, color) = start_grade_label(grade);
                 model.shown.insert(Block::StartGrade);
                 model.text(Slot::StartGrade, format!("{grade:?}"), color);
-                model.text(Slot::StartLabel, label, color);
+                model.text(Slot::StartLabel, tr(label), color);
             }
             match own_status {
                 Some(PlayerStatus::Spectating) => {
@@ -1225,15 +1237,27 @@ fn build_model(
                         .followed
                         .and_then(|(car, _)| membership.player(car))
                         .map_or(String::new(), |player| player.nickname.to_uppercase());
-                    model.text(Slot::Title, format!("WATCHING {watched}"), theme::MAGENTA);
-                    model.text(Slot::Subtitle, "You race in the next one", theme::TEXT_DIM);
+                    model.text(
+                        Slot::Title,
+                        trf("WATCHING {watched}", &[("watched", &watched)]),
+                        theme::MAGENTA,
+                    );
+                    model.text(
+                        Slot::Subtitle,
+                        tr("You race in the next one"),
+                        theme::TEXT_DIM,
+                    );
                 }
                 Some(PlayerStatus::Finished { time_ms }) => {
                     let position = standings(membership, view)
                         .iter()
                         .position(|(car, _)| *car == membership.car)
                         .map_or(String::new(), |index| ordinal(index + 1).to_uppercase());
-                    model.text(Slot::Title, format!("FINISHED {position}"), theme::GREEN);
+                    model.text(
+                        Slot::Title,
+                        trf("FINISHED {position}", &[("position", &position)]),
+                        theme::GREEN,
+                    );
                     model.text(Slot::Subtitle, race_time(time_ms), theme::TEXT);
                 }
                 _ => {
@@ -1246,7 +1270,10 @@ fn build_model(
                     model.shown.insert(Block::LapClock);
                     model.text(
                         Slot::Lap,
-                        format!("LAP {lap}/{}", settings.laps),
+                        trf(
+                            "LAP {lap}/{laps}",
+                            &[("lap", &lap), ("laps", &settings.laps)],
+                        ),
                         theme::TEXT,
                     );
                     model.text(
@@ -1273,7 +1300,8 @@ fn player_list(model: &mut HudModel, membership: &Membership) {
     model.text(
         Slot::StandingsTitle,
         format!(
-            "PLAYERS  {}/{}",
+            "{}  {}/{}",
+            tr("PLAYERS"),
             state.players.len(),
             membership.settings.max_players
         ),
@@ -1344,7 +1372,7 @@ fn race_rows(count: usize, own: Option<usize>) -> Vec<usize> {
 
 fn race_standings(model: &mut HudModel, membership: &Membership, view: &RaceView) {
     model.shown.insert(Block::Standings);
-    model.text(Slot::StandingsTitle, "STANDINGS", theme::TITLE);
+    model.text(Slot::StandingsTitle, tr("STANDINGS"), theme::TITLE);
     let standings = standings(membership, view);
     let own = standings.iter().position(|(car, _)| *car == membership.car);
     for (row, place) in race_rows(standings.len(), own).into_iter().enumerate() {
@@ -1404,6 +1432,9 @@ pub(super) fn race_time(time_ms: u32) -> String {
 
 /// "1st", "2nd", "3rd", "4th"... for a position counted from 1.
 pub(super) fn ordinal(position: usize) -> String {
+    if lang() == Lang::Fr {
+        return format!("{position}{}", if position == 1 { "er" } else { "e" });
+    }
     let suffix = match (position % 10, position % 100) {
         (_, 11..=13) => "th",
         (1, _) => "st",
@@ -1600,7 +1631,8 @@ fn show_leave_dialog(
                 .with_children(|root| {
                     root.spawn((
                         Node {
-                            width: px(500),
+                            // Wider in French, whose words are longer.
+                            width: px(560),
                             flex_direction: FlexDirection::Column,
                             padding: px(26).all(),
                             row_gap: px(10),
@@ -1612,12 +1644,12 @@ fn show_leave_dialog(
                     ))
                     .with_children(|card| {
                         card.spawn((
-                            Text::new("LEAVE THE LOBBY?"),
+                            Text::new(tr("LEAVE THE LOBBY?")),
                             fonts.display(34.0),
                             TextColor(theme::TEXT),
                         ));
                         card.spawn((
-                            Text::new(warning),
+                            Text::new(tr(warning)),
                             fonts.text(15.5, 400),
                             TextColor(theme::TEXT_DIM),
                         ));

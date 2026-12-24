@@ -10,7 +10,9 @@
 //! no brake, so the throttle is simply wherever the thumb lands -- and sliding from its hub onto a
 //! branch calls that branch's function without ever letting go of the throttle. Drift is the
 //! first branch, straight up, the turbo the second, toward the middle of the screen, where the
-//! thumb folds to, the jump the third, straight down, and the horn the fourth, toward the edge.
+//! thumb folds to, the jump the third, straight down, and the Dash the fourth, toward the edge. In the
+//! air, the steering thumb slid up onto the band over its buttons rolls the car. The horn and the way
+//! back to the last checkpoint are small buttons at the top of the screen.
 //!
 //! Neither thumb has to find its control again once it is down: anywhere in the bottom of the
 //! left half steers, and anywhere in the bottom of the right half accelerates, so a thumb that
@@ -31,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use super::hud::LeaveDialog;
 use super::safe_area::{SafeArea, SafeInset};
 use super::theme::{self, Fonts};
+use crate::i18n::tr;
 use crate::preferences::StoredPreferences;
 use crate::race::{RaceUpdate, RaceView, Spectated};
 use crate::screen::Screen;
@@ -64,6 +67,21 @@ const STEER_CURVE: f32 = 1.3;
 const ZONE_ABOVE: f32 = 70.0;
 /// The mark that follows the steering thumb along the buttons.
 const KNOB: f32 = 18.0;
+/// The Air Roll's band over the steering buttons: its height, and the gap under it.
+const BAND_HEIGHT: f32 = 62.0;
+const BAND_GAP: f32 = 6.0;
+/// How far above the band a thumb still rolls.
+const BAND_ABOVE: f32 = 40.0;
+/// The middle of the band, this far up and down, asks for no pitch.
+const BAND_DEAD: f32 = 9.0;
+
+/// The two buttons at the top of the screen, left of LEAVE and always this size: their middles
+/// from the right edge, their size and their distance to the top.
+const HORN_FROM_RIGHT: f32 = 176.0;
+const RESET_FROM_RIGHT: f32 = 262.0;
+const TOP_WIDTH: f32 = 76.0;
+const TOP_HEIGHT: f32 = 44.0;
+const TOP_EDGE: f32 = 12.0;
 
 /// The cross: from its center to the tip of a branch, the hub in the middle, and how wide a
 /// branch is drawn.
@@ -338,6 +356,12 @@ pub struct TouchControls {
     throttle: bool,
     /// The branch it has slid onto, if it has left the hub.
     branch: Option<Branch>,
+    /// In the air, the steering thumb has slid up onto the Air Roll's band, and how far up or down
+    /// it rests there, up positive (since v1.0.0-rc.79).
+    air_roll: Option<f32>,
+    /// A finger is on the horn's button, or on the reset's, at the top of the screen.
+    horn: bool,
+    reset: bool,
 }
 
 impl TouchControls {
@@ -359,12 +383,27 @@ impl TouchControls {
         self.branch == Some(Branch::TURBO)
     }
 
-    /// The thumb is on the jump branch: arriving there hops, staying there holds the thruster.
-    /// The thumb is on the horn branch: arriving there honks.
-    pub fn honking(self) -> bool {
-        self.branch == Some(Branch::HORN)
+    /// The thumb is on the dash branch: arriving there throws the car to the side it steers to.
+    pub fn dashing(self) -> bool {
+        self.branch == Some(Branch::DASH)
     }
 
+    /// The Air Roll's push up and down, from -1 to 1, while the thumb is on its band.
+    pub fn air_roll(self) -> Option<f32> {
+        self.air_roll
+    }
+
+    /// A finger landing on the horn's button honks.
+    pub fn honking(self) -> bool {
+        self.horn
+    }
+
+    /// Held, the reset's button brings the car back to its last checkpoint.
+    pub fn resetting(self) -> bool {
+        self.reset
+    }
+
+    /// The thumb is on the jump branch: arriving there hops, staying there holds the thruster.
     pub fn jumping(self) -> bool {
         self.branch == Some(Branch::JUMP)
     }
@@ -397,9 +436,9 @@ impl Branch {
     /// The jump is the third, straight down: a thumb pulled back toward the edge of the screen,
     /// and held there for the thruster.
     const JUMP: Self = Self::Down;
-    /// The horn is the fourth, toward the edge (since v0.1.69): the last slot, for what matters
-    /// least to the race.
-    const HORN: Self = Self::Right;
+    /// The Dash is the fourth, toward the edge (since v1.0.0-rc.79; the horn until then, which has
+    /// a button of its own at the top of the screen).
+    const DASH: Self = Self::Right;
 
     const ALL: [Self; 4] = [Self::Up, Self::Left, Self::Right, Self::Down];
 
@@ -409,7 +448,7 @@ impl Branch {
             Self::DRIFT => "DRIFT",
             Self::TURBO => "TURBO",
             Self::JUMP => "JUMP",
-            Self::HORN => "HORN",
+            Self::DASH => "DASH",
         }
     }
 
@@ -473,6 +512,10 @@ enum Pad {
     Steer(bool),
     Hub,
     Branch(Branch),
+    /// The band over the steering buttons, there in the air only.
+    AirRoll,
+    Horn,
+    Reset,
 }
 
 impl Pad {
@@ -484,6 +527,9 @@ impl Pad {
             Self::Steer(true) => controls.steer.max(0.0),
             Self::Hub => f32::from(u8::from(controls.throttle)),
             Self::Branch(branch) => f32::from(u8::from(controls.branch == Some(branch))),
+            Self::AirRoll => f32::from(u8::from(controls.air_roll.is_some())),
+            Self::Horn => f32::from(u8::from(controls.horn)),
+            Self::Reset => f32::from(u8::from(controls.reset)),
         }
     }
 
@@ -532,7 +578,7 @@ fn spawn_controls(mut commands: Commands, fonts: Res<Fonts>, preferences: Res<St
             // The fingers are read from `Touches`; nothing here takes part in picking.
             Pickable::IGNORE,
             children![(
-                Text::new(label),
+                Text::new(tr(label)),
                 fonts.caption(size * scale),
                 theme::CAPTION_SPACING,
                 TextColor(text),
@@ -581,6 +627,35 @@ fn spawn_controls(mut commands: Commands, fonts: Res<Fonts>, preferences: Res<St
                 let arrow = if right { "\u{2192}" } else { "\u{2190}" };
                 root.spawn(pad(Pad::Steer(right), node, arrow, 30.0));
             }
+            // Over the buttons, the Air Roll's band, shown while the car is in the air: the thumb
+            // slides up onto it without letting go, and still steers.
+            let mut band = round(0.0, 1.5);
+            band.width = px(4.0 * STEER_RADIUS + STEER_GAP);
+            band.height = px(BAND_HEIGHT);
+            band.bottom = px(MARGIN + 2.0 * STEER_RADIUS + BAND_GAP);
+            band.border_radius = BorderRadius::all(px(18.0));
+            band.display = Display::None;
+            if options.swapped {
+                band.right = px(MARGIN);
+            } else {
+                band.left = px(MARGIN);
+            }
+            root.spawn(pad(Pad::AirRoll, band, "AIR ROLL", 14.0));
+
+            // At the top, out of the thumbs' way: the horn and the way back to the checkpoint.
+            for (kind, center, label) in [
+                (Pad::Reset, RESET_FROM_RIGHT, "RESET"),
+                (Pad::Horn, HORN_FROM_RIGHT, "HORN"),
+            ] {
+                let mut node = round(0.0, 1.5);
+                node.width = Val::Px(TOP_WIDTH);
+                node.height = Val::Px(TOP_HEIGHT);
+                node.top = Val::Px(TOP_EDGE);
+                node.right = Val::Px(center - TOP_WIDTH / 2.0);
+                node.border_radius = BorderRadius::all(Val::Px(theme::RADIUS_SMALL));
+                root.spawn(pad(kind, node, label, 12.0 / scale));
+            }
+
             // Over them, the mark of where the thumb rests, so its place on the buttons reads as
             // how hard the car turns.
             let mut knob = round(KNOB, 2.0);
@@ -657,11 +732,15 @@ fn read_touches(
                     .map(|touch| (touch.id(), touch.position() / scale - area.min)),
                 area.size(),
                 preferences.get().touch,
+                view.own_car.is_some_and(|car| car.is_airborne()),
             )
         }
         _ => TouchControls::default(),
     };
-    if next.drifting() && !controls.drifting() && preferences.get().vibration {
+    // A tick as a thumb slides onto the drift or the Air Roll, so the eyes stay on the road.
+    let arrived = (next.drifting() && !controls.drifting())
+        || (next.air_roll.is_some() && controls.air_roll.is_none());
+    if arrived && preferences.get().vibration {
         buzz(DRIFT_BUZZ);
     }
     controls.set_if_neq(next);
@@ -677,8 +756,10 @@ fn fingers(
     fingers: impl Iterator<Item = (u64, Vec2)>,
     size: Vec2,
     options: TouchOptions,
+    airborne: bool,
 ) -> TouchControls {
     let scale = options.size.scale();
+    let full_size = size;
     let size = size / scale;
     let gap = Vec2::new(
         MARGIN + STEER_RADIUS + STEER_SPAN,
@@ -691,15 +772,28 @@ fn fingers(
     let mut controls = TouchControls::default();
     // Two thumbs on the steering: the one put down last steers, as the last key pressed would.
     let mut steering: Option<(u64, f32)> = None;
+    let band_middle = size.y - MARGIN - 2.0 * STEER_RADIUS - BAND_GAP - BAND_HEIGHT / 2.0;
     for (id, at) in fingers {
+        let from_right = full_size.x - at.x;
+        if (TOP_EDGE - 8.0..TOP_EDGE + TOP_HEIGHT + 6.0).contains(&at.y) {
+            let on = |center: f32| (from_right - center).abs() <= TOP_WIDTH / 2.0 + 4.0;
+            controls.horn |= on(HORN_FROM_RIGHT);
+            controls.reset |= on(RESET_FROM_RIGHT);
+        }
         let mut at = at / scale;
         if options.swapped {
             at.x = size.x - at.x;
         }
         let left_half = at.x < size.x / 2.0;
-        if left_half && at.y >= steering_top {
+        let above = if airborne { BAND_ABOVE } else { 0.0 };
+        if left_half && at.y >= steering_top - above {
             if steering.is_none_or(|(latest, _)| id > latest) {
                 steering = Some((id, at.x - gap.x));
+                let up = band_middle - at.y;
+                controls.air_roll = (airborne && up > -BAND_HEIGHT / 2.0).then(|| {
+                    let amount = (up.abs() - BAND_DEAD) / (BAND_HEIGHT / 2.0 - BAND_DEAD);
+                    amount.clamp(0.0, 1.0).copysign(up)
+                });
             }
         } else if !left_half && at.y >= throttle_top {
             controls.throttle = true;
@@ -725,7 +819,9 @@ fn buzz(milliseconds: u32) {
     if let Some(window) = web_sys::window() {
         let _ = window.navigator().vibrate_with_duration(milliseconds);
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "android")]
+    crate::phone::vibrate(milliseconds);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     let _ = milliseconds;
 }
 
@@ -755,6 +851,7 @@ fn style_controls(
     preferences: Res<StoredPreferences>,
     mut root: Query<&mut Node, (With<Controls>, Without<SteerKnob>)>,
     mut knob: Query<&mut Node, (With<SteerKnob>, Without<Controls>)>,
+    mut bands: Query<(&Pad, &mut Node), (Without<SteerKnob>, Without<Controls>)>,
     mut pads: Query<(&Pad, &Children, &mut BackgroundColor, &mut BorderColor)>,
     mut labels: Query<&mut TextColor>,
 ) {
@@ -768,6 +865,14 @@ fn style_controls(
     }
     if !shown {
         return;
+    }
+
+    let flying = view.own_car.is_some_and(|car| car.is_airborne());
+    let band = if flying { Display::Flex } else { Display::None };
+    for (pad, mut node) in &mut bands {
+        if *pad == Pad::AirRoll && node.display != band {
+            node.display = band;
+        }
     }
 
     // The mark rides along the buttons, from the outer edge of one to the outer edge of the other.
@@ -854,7 +959,7 @@ fn spawn_watch_controls(mut commands: Commands, fonts: Res<Fonts>) {
                     Pickable::IGNORE,
                 ),
                 (
-                    Text::new(caption),
+                    Text::new(tr(caption)),
                     fonts.caption(11.0),
                     theme::CAPTION_SPACING,
                     TextColor(theme::TEXT_DIM),
@@ -998,6 +1103,7 @@ mod tests {
             at.into_iter().enumerate().map(|(id, at)| (id as u64, at)),
             SCREEN,
             TouchOptions::default(),
+            false,
         )
     }
 
@@ -1006,7 +1112,41 @@ mod tests {
             at.into_iter().enumerate().map(|(id, at)| (id as u64, at)),
             SCREEN,
             options,
+            false,
         )
+    }
+
+    fn flying(at: Vec2) -> TouchControls {
+        let finger = std::iter::once((0, at));
+        fingers(finger, SCREEN, TouchOptions::default(), true)
+    }
+
+    /// In the air a thumb slid up from a steering button rolls, still steering its way, and dives
+    /// or holds up by where it rests; on the road the same place only steers.
+    #[test]
+    fn a_thumb_slid_up_in_the_air_rolls() {
+        let middle_of_band = Vec2::Y * (STEER_RADIUS + BAND_GAP + BAND_HEIGHT / 2.0);
+        let band = button(true) - middle_of_band;
+        assert_eq!(flying(band).air_roll(), Some(0.0));
+        assert!(close(flying(band).steer(), middle()));
+        assert_eq!(flying(band - Vec2::Y * 32.0).air_roll(), Some(1.0));
+        assert_eq!(flying(band + Vec2::Y * 30.9).air_roll(), Some(-1.0));
+        assert_eq!(flying(button(true)).air_roll(), None);
+        assert_eq!(read([band]).air_roll(), None);
+        assert!(read([band]).steer() > 0.0);
+    }
+
+    /// The dash is the branch toward the edge; the horn and the reset have buttons at the top,
+    /// which do not accelerate.
+    #[test]
+    fn the_dash_the_horn_and_the_reset_are_apart() {
+        let dash = read([hub() + Vec2::new(REACH - 6.0, 0.0)]);
+        assert!(dash.dashing() && !dash.honking() && dash.accelerating());
+        let top = |from_right: f32| Vec2::new(SCREEN.x - from_right, TOP_EDGE + 20.0);
+        let horn = read([top(HORN_FROM_RIGHT)]);
+        assert!(horn.honking() && !horn.resetting() && !horn.accelerating());
+        let reset = read([top(RESET_FROM_RIGHT)]);
+        assert!(reset.resetting() && !reset.honking());
     }
 
     /// Swapped, the steering is under the right thumb and still steers the way it is pushed, and

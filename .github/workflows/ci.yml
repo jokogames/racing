@@ -14,8 +14,8 @@ name: CI
 #
 # Racing keeps a few things of its own: the Windows installer's Velopack id and channel (StarRacer,
 # win) that installed games already update from, the game server shipped with its data, the
-# release notes taken from the version's commit message, and the Android app, built by hand
-# (build-android.yml) since the game is not offered on phones.
+# release notes taken from the version's commit message, and the Android app, built by
+# build-android.yml (started by hand too).
 #
 # A version tag (v*) runs everything. "Run workflow" (workflow_dispatch) builds everything and
 # publishes nothing: a dry run. A push without a tag runs nothing.
@@ -310,9 +310,20 @@ jobs:
           path: target/wasm32-unknown-unknown/web/${{ env.APP }}.wasm
           if-no-files-found: error
 
+  build-android:
+    name: Build Android
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-android.yml
+    with:
+      release_build: true
+    secrets: inherit
+
   release:
     name: Release
-    needs: [check, build-windows, build-linux, build-macos, build-web]
+    needs: [check, build-windows, build-linux, build-macos, build-web, build-android]
     if: >-
       always() && startsWith(github.ref, 'refs/tags/v') &&
       needs.check.result == 'success' &&
@@ -327,11 +338,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: "{windows,linux,macos}"
+          pattern: "{windows,linux,macos,racing-android}"
 
       - name: Gather the files
         run: |
           [ -d artifacts/macos ] || echo "::warning::no macOS build this time: the release goes out without it"
+          [ -d artifacts/racing-android ] || echo "::warning::no Android build this time: the release goes out without it"
           mkdir -p files
           for dir in artifacts/*/; do
             for file in "$dir"*; do

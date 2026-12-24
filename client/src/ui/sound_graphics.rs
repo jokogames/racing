@@ -15,6 +15,7 @@ use super::navigation::MenuInput;
 use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, ButtonLabel, button, panel};
+use crate::i18n::{tr, trf};
 use crate::preferences::{AudioPreferences, StoredPreferences};
 use crate::quality::{MOTION_BLUR_AVAILABLE, Quality, Setting, Video};
 use crate::screen::Screen;
@@ -167,7 +168,7 @@ fn spawn(
     let card = commands
         .spawn((
             Node {
-                width: px(pick(560.0, 470.0)),
+                width: px(pick(560.0, 720.0)),
                 flex_direction: FlexDirection::Column,
                 padding: px(pick(24.0, 12.0)).all(),
                 row_gap: px(pick(14.0, 7.0)),
@@ -180,7 +181,7 @@ fn spawn(
         .insert(BackgroundColor(Color::srgba(0.015, 0.03, 0.06, 0.97)))
         .id();
     commands.entity(card).with_child((
-        Text::new("GRAPHICS & SOUND"),
+        Text::new(tr("GRAPHICS & SOUND")),
         fonts.display(pick(34.0, 22.0)),
         TextColor(theme::TEXT),
         TextShadow {
@@ -189,12 +190,43 @@ fn spawn(
         },
     ));
 
+    // On a phone, two columns: the sound and the level on the left, the picture on the right.
+    let (sound, picture) = if touchscreen.0 {
+        let columns = commands
+            .spawn(Node {
+                column_gap: px(22),
+                ..default()
+            })
+            .id();
+        commands.entity(card).add_child(columns);
+        let mut column = || {
+            let column = commands
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.0,
+                    flex_basis: px(0),
+                    row_gap: px(10),
+                    ..default()
+                })
+                .id();
+            commands.entity(columns).add_child(column);
+            column
+        };
+        (column(), column())
+    } else {
+        (card, card)
+    };
+
     for (volume, label, help) in [
         (Volume::Master, "Volume", "Everything the game plays."),
         (Volume::Music, "Music", "Coming soon."),
         (Volume::Horns, "Horns", "Yours and everyone else's."),
     ] {
         let soon = volume == Volume::Music;
+        // Nothing plays it yet, and a phone has no room for a promise.
+        if soon && touchscreen.0 {
+            continue;
+        }
         let mut buttons = Vec::new();
         for by in [-1, 1] {
             let mut entity = commands.spawn((
@@ -202,8 +234,8 @@ fn spawn(
                 button(fonts, ButtonKind::Secondary, if by < 0 { "‹" } else { "›" }),
             ));
             entity.insert(Node {
-                width: px(40),
-                height: px(36),
+                width: px(pick(40.0, 46.0)),
+                height: px(pick(36.0, 46.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: px(1.5).all(),
@@ -223,7 +255,7 @@ fn spawn(
         let bar = commands
             .spawn((
                 Node {
-                    width: px(pick(170.0, 130.0)),
+                    width: px(pick(170.0, 90.0)),
                     height: px(10),
                     border_radius: BorderRadius::MAX,
                     ..default()
@@ -266,12 +298,12 @@ fn spawn(
                 },
                 children![
                     (
-                        Text::new(label),
+                        Text::new(tr(label)),
                         fonts.text(16.5, 600),
                         TextColor(if soon { theme::TEXT_FAINT } else { theme::TEXT }),
                     ),
                     (
-                        Text::new(help),
+                        Text::new(tr(help)),
                         fonts.text(13.0, 400),
                         TextColor(theme::TEXT_FAINT),
                     ),
@@ -279,16 +311,16 @@ fn spawn(
             ))
             .add_children(&[buttons[0], bar, buttons[1]])
             .id();
-        commands.entity(card).add_child(row);
+        commands.entity(sound).add_child(row);
     }
 
     // The graphics: AUTO or a level, and what the machine was taken for.
     let graphics = commands
         .spawn((GraphicsButton, button(fonts, ButtonKind::Secondary, "")))
         .insert(Node {
-            width: px(pick(220.0, 170.0)),
+            width: px(pick(220.0, 140.0)),
             flex_shrink: 0.0,
-            height: px(36),
+            height: px(pick(36.0, 46.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             border: px(1.5).all(),
@@ -318,14 +350,14 @@ fn spawn(
                 ..default()
             },
             children![(
-                Text::new("Graphics"),
+                Text::new(tr("Graphics")),
                 fonts.text(16.5, 600),
                 TextColor(theme::TEXT),
             )],
         ))
         .add_child(graphics)
         .id();
-    commands.entity(card).add_children(&[row, line]);
+    commands.entity(sound).add_children(&[row, line]);
 
     // The video settings: vertical sync, the edges' smoothing, motion blur.
     for (choice, label, help) in [
@@ -347,9 +379,9 @@ fn spawn(
     ] {
         let mut entity = commands.spawn((choice, button(fonts, ButtonKind::Secondary, "")));
         entity.insert(Node {
-            width: px(pick(220.0, 170.0)),
+            width: px(pick(220.0, 140.0)),
             flex_shrink: 0.0,
-            height: px(36),
+            height: px(pick(36.0, 46.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             border: px(1.5).all(),
@@ -376,12 +408,12 @@ fn spawn(
                 },
                 children![
                     (
-                        Text::new(label),
+                        Text::new(tr(label)),
                         fonts.text(16.5, 600),
                         TextColor(theme::TEXT)
                     ),
                     (
-                        Text::new(help),
+                        Text::new(tr(help)),
                         fonts.text(13.0, 400),
                         TextColor(theme::TEXT_FAINT),
                     ),
@@ -389,16 +421,16 @@ fn spawn(
             ))
             .add_child(button)
             .id();
-        commands.entity(card).add_child(row);
+        commands.entity(picture).add_child(row);
     }
 
     // The display: windowed, borderless or full screen (in a browser, windowed or full screen).
     let display = commands
         .spawn((DisplayButton, button(fonts, ButtonKind::Secondary, "")))
         .insert(Node {
-            width: px(pick(220.0, 170.0)),
+            width: px(pick(220.0, 140.0)),
             flex_shrink: 0.0,
-            height: px(36),
+            height: px(pick(36.0, 46.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             border: px(1.5).all(),
@@ -421,16 +453,16 @@ fn spawn(
             },
             children![
                 (
-                    Text::new("Display"),
+                    Text::new(tr("Display")),
                     fonts.text(16.5, 600),
                     TextColor(theme::TEXT)
                 ),
                 (
-                    Text::new(if cfg!(target_arch = "wasm32") {
+                    Text::new(tr(if cfg!(target_arch = "wasm32") {
                         "The page, or the browser's full screen."
                     } else {
                         "A window, the whole screen as a window, or full screen."
-                    }),
+                    })),
                     fonts.text(13.0, 400),
                     TextColor(theme::TEXT_FAINT),
                 ),
@@ -438,7 +470,12 @@ fn spawn(
         ))
         .add_child(display)
         .id();
-    commands.entity(card).add_child(row);
+    if touchscreen.0 {
+        // The FULL SCREEN button of the first screen does it in a browser; the app always is.
+        commands.entity(row).despawn();
+    } else {
+        commands.entity(card).add_child(row);
+    }
 
     commands.entity(card).with_children(|card| {
         card.spawn(Node {
@@ -527,8 +564,8 @@ pub(super) fn refresh(
         }
     }
     let label = match stored.graphics {
-        Setting::Auto => format!("AUTO  ·  {}", quality.level.name()),
-        Setting::Fixed(level) => level.name().to_owned(),
+        Setting::Auto => format!("AUTO  ·  {}", tr(quality.level.name())),
+        Setting::Fixed(level) => tr(level.name()).to_owned(),
     };
     for children in &graphics {
         for child in children {
@@ -540,7 +577,7 @@ pub(super) fn refresh(
         }
     }
     for (choice, children) in &video {
-        let label = choice.label(&stored.video);
+        let label = tr(choice.label(&stored.video));
         for child in children {
             if let Ok(mut text) = labels.get_mut(*child)
                 && text.0 != label
@@ -549,7 +586,7 @@ pub(super) fn refresh(
             }
         }
     }
-    let display_label = stored.display.name();
+    let display_label = tr(stored.display.name());
     for children in &display {
         for child in children {
             if let Ok(mut text) = labels.get_mut(*child)
@@ -561,13 +598,15 @@ pub(super) fn refresh(
     }
     let machine = &quality.machine;
     let line = if machine.gpu.is_empty() {
-        "AUTO fits the game to this machine.".to_owned()
+        tr("AUTO fits the game to this machine.").to_owned()
     } else {
-        format!(
-            "This machine: {}, {} threads. It holds {}; AUTO draws less if a race runs slow.",
-            machine.gpu,
-            machine.threads,
-            quality.detected.name()
+        trf(
+            "This machine: {gpu}, {threads} threads. It holds {level}; AUTO draws less if a race runs slow.",
+            &[
+                ("gpu", &machine.gpu),
+                ("threads", &machine.threads),
+                ("level", &tr(quality.detected.name())),
+            ],
         )
     };
     for mut text in &mut lines {

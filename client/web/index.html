@@ -93,48 +93,50 @@
       border-top-color: #2fb8ff;
       animation: turn 0.9s linear infinite;
     }
+    /* Held upright, a phone is asked to turn: the race and its controls are laid out for a screen
+       lying down (since v1.0.0-rc.79; phones were turned away from rc.38 to then). Shown over the
+       game, which goes on behind. */
+    #turn { display: none; }
+    @media (orientation: portrait) and (pointer: coarse) {
+      #turn {
+        display: flex;
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 24px;
+        background: #07090d;
+        color: #eef2f8;
+        font: 700 20px/1.3 system-ui, sans-serif;
+        text-align: center;
+      }
+      #turn svg { width: 72px; height: 72px; stroke: #2fb8ff; }
+    }
     @keyframes turn { to { transform: rotate(360deg); } }
 
-    /* The game is not offered on phones or tablets (since v1.0.0-rc.38, the user's word on
-       2026-12-04: "On ne propose plus le jeu sur mobile"): on one, the page says so instead of
-       loading the module. Told apart by the script just after <body>, before anything loads. */
-    #phone { display: none; }
-    html.phone #loading { display: none; }
-    html.phone #phone {
-      display: flex;
-      position: fixed;
-      inset: 0;
-      z-index: 10;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      padding: 24px;
-      background: #07090d;
-      color: #eef2f8;
-      font: 800 27px/1.15 system-ui, sans-serif;
-      letter-spacing: 1px;
-      text-align: center;
-    }
-    #phone span { font: 400 15px/1.4 system-ui, sans-serif; color: #2fb8ff; }
-    #phone a { font: 700 15px/1.4 system-ui, sans-serif; color: #eef2f8; }
   </style>
 </head>
 <body>
-  <script>
-    // A phone or a tablet: a touchscreen and no mouse, or a mobile system by name.
-    const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
-    if (touchOnly || /Android|iPhone|iPad|iPod|Mobile/.test(navigator.userAgent)) {
-      document.documentElement.classList.add("phone");
-    }
-  </script>
   <div id="loading">
     <div class="ring"></div>
     RACING
-    <span>Loading. The first visit takes a while: the game is getting its graphics ready.</span>
+    <span id="loading-text">Loading. The first visit takes a while: the game is getting its graphics ready.</span>
   </div>
-  <div id="phone">RACING IS PLAYED ON A COMPUTER<span>In a browser on a computer, or downloaded for Windows or Linux.</span><a href="../">Back to the site</a></div>
+  <div id="turn">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="12" width="20" height="10" rx="2"/><path d="M8 8a7 7 0 0 1 10-3M18 1v4h-4"/></svg>
+    <span id="turn-text">Turn your phone sideways to race</span>
+  </div>
   <div id="safe-area"></div>
+  <script>
+    if ((navigator.language || "").toLowerCase().startsWith("fr")) {
+      document.documentElement.lang = "fr";
+      document.getElementById("turn-text").textContent = "Tourne ton téléphone pour courir";
+      document.getElementById("loading-text").textContent = "Chargement. La première visite prend un moment : le jeu prépare ses graphismes.";
+    }
+  </script>
   <script type="module">
     import init from "./racing-client.js";
 
@@ -205,7 +207,7 @@
     };
     requestAnimationFrame(watch);
 
-    if (!document.documentElement.classList.contains("phone")) init().catch((error) => {
+    init().catch((error) => {
       // winit leaves its event loop by throwing this on purpose: not a failure.
       if (!String(error).includes("Using exceptions for control flow")) {
         throw error;

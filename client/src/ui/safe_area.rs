@@ -158,7 +158,7 @@ fn follow_the_page(mut area: ResMut<SafeArea>, time: Res<Time<Real>>, mut next: 
 
 /// The insets as the browser gives them: `index.html` holds an invisible element padded by
 /// `env(safe-area-inset-*)`, and its computed padding is the insets in CSS pixels, which are the
-/// window's logical pixels. Nothing natively, where no window has a notch.
+/// window's logical pixels. The Android app asks its activity; no desktop window has a notch.
 fn from_the_page() -> Option<SafeArea> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -180,7 +180,9 @@ fn from_the_page() -> Option<SafeArea> {
             left: side("padding-left"),
         })
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "android")]
+    return crate::phone::safe_area();
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     None
 }
 

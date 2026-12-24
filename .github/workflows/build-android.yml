@@ -3,9 +3,9 @@
 # GitHub release as racing-android.apk, the name the download links use.
 name: Build Android app
 
-# Since v1.0.0-rc.38 the game is not offered on phones (the user's word on 2026-12-04: "On ne
-# propose plus le jeu sur mobile"): no longer built on every push nor attached to releases, kept
-# to be started by hand should it come back.
+# Back since v1.0.0-rc.79, the user's word on 2026-12-24 that the game be comfortable on a phone, in
+# the browser and as an APK (not offered from v1.0.0-rc.38 to then): CI calls it on a tag.
+
 on:
   workflow_dispatch:
     inputs:
@@ -74,11 +74,12 @@ jobs:
 
       - name: Build
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_VERSION_CODE: ${{ github.run_number }}
           RACING_SERVER: ${{ vars.GAME_SERVER }}
-        run: ./android/build.sh
+        run: |
+          # Grows by the minute, whichever workflow builds: Android never installs a lower one
+          # over a higher.
+          ANDROID_VERSION_CODE=$(($(date +%s) / 60)) bash android/build.sh
 
       - uses: actions/cache/save@v4
         if: always() && steps.cache.outputs.cache-hit != 'true'

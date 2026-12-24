@@ -22,7 +22,7 @@ use super::widgets::{
     ButtonKind, ButtonLabel, button, hint, hint_row, panel, set_text, text_field,
 };
 use crate::bindings::{Action, Bindable, Bindings, Input};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::lobby::Ladder;
 use crate::net::{Connection, Network};
 use crate::preferences::{Preferences, StoredPreferences};
@@ -405,7 +405,7 @@ fn spawn_dialog(
     let card = commands
         .spawn((
             Node {
-                width: px(pick(1220.0, 470.0)),
+                width: px(pick(1220.0, 690.0)),
                 flex_direction: FlexDirection::Column,
                 padding: px(pick(24.0, 12.0)).all(),
                 row_gap: px(pick(6.0, 5.0)),
@@ -419,7 +419,7 @@ fn spawn_dialog(
         .insert(BackgroundColor(Color::srgba(0.015, 0.03, 0.06, 0.97)))
         .id();
     commands.entity(card).with_child((
-        Text::new("SETTINGS"),
+        Text::new(tr("SETTINGS")),
         fonts.display(pick(36.0, 26.0)),
         TextColor(theme::TEXT),
         TextShadow {
@@ -435,18 +435,36 @@ fn spawn_dialog(
     let mut first = None;
     if touchscreen.0 {
         // No keys on a phone: what its thumbs care about.
-        for choice in [
-            Choice::Side,
-            Choice::Size,
-            Choice::Steering,
-            Choice::Vibration,
+        // Two columns, so everything is a thumb high and nothing scrolls.
+        let columns = commands
+            .spawn(Node {
+                column_gap: px(24),
+                ..default()
+            })
+            .id();
+        commands.entity(card).add_child(columns);
+        for choices in [
+            [Choice::Side, Choice::Size, Choice::Steering],
+            [Choice::Roll, Choice::Pitch, Choice::Vibration],
         ] {
-            let row = choice_row(commands, fonts, choice, touchscreen);
-            first.get_or_insert(row.1);
-            commands.entity(card).add_child(row.0);
+            let column = commands
+                .spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    flex_grow: 1.0,
+                    flex_basis: px(0),
+                    row_gap: px(10),
+                    ..default()
+                })
+                .id();
+            commands.entity(columns).add_child(column);
+            for choice in choices {
+                let row = choice_row(commands, fonts, choice, touchscreen);
+                first.get_or_insert(row.1);
+                commands.entity(column).add_child(row.0);
+            }
         }
     } else {
-        let caption = |text: &'static str, width: Val| {
+        let caption = |text: &str, width: Val| {
             (
                 Text::new(text),
                 fonts.caption(13.5),
@@ -466,7 +484,7 @@ fn spawn_dialog(
             .id();
         commands.entity(card).add_child(columns);
         let (driving, rest) = Action::ALL.split_at(COLUMN_SPLIT);
-        for (title, actions) in [("CONTROLS", driving), ("MORE", rest)] {
+        for (title, actions) in [(tr("CONTROLS"), driving), (tr("MORE"), rest)] {
             let column = commands
                 .spawn(Node {
                     flex_direction: FlexDirection::Column,
@@ -493,9 +511,9 @@ fn spawn_dialog(
                                 ..default()
                             },
                         ));
-                        header.spawn(caption("KEY", px(BIND_WIDTH)));
-                        header.spawn(caption("OR", px(BIND_WIDTH)));
-                        header.spawn(caption("GAMEPAD", px(BIND_WIDTH)));
+                        header.spawn(caption(tr("KEY"), px(BIND_WIDTH)));
+                        header.spawn(caption(tr("OR"), px(BIND_WIDTH)));
+                        header.spawn(caption(tr("GAMEPAD"), px(BIND_WIDTH)));
                     });
             });
             for &action in actions {
@@ -507,7 +525,7 @@ fn spawn_dialog(
                     })
                     .id();
                 commands.entity(row).with_child((
-                    Text::new(action.label()),
+                    Text::new(tr(action.label())),
                     fonts.text(15.0, 600),
                     TextColor(theme::TEXT),
                     Node {
@@ -588,7 +606,7 @@ fn spawn_dialog(
             ))
             .id();
         commands.entity(card).with_child((
-            Text::new("SERVER"),
+            Text::new(tr("SERVER")),
             fonts.caption(13.5),
             theme::CAPTION_SPACING,
             TextColor(theme::TITLE),
@@ -681,8 +699,9 @@ fn choice_row(
     let value = commands
         .spawn((choice, button(fonts, ButtonKind::Secondary, "")))
         .insert(Node {
-            width: px(touchscreen.pick(BIND_WIDTH, 150.0)),
-            height: px(36),
+            width: px(touchscreen.pick(BIND_WIDTH, 116.0)),
+            flex_shrink: 0.0,
+            height: px(touchscreen.pick(36.0, 46.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             border: px(1.5).all(),
@@ -756,7 +775,7 @@ fn refresh(
         let listening_here = waiting
             .is_some_and(|listen| listen.action == bind.action && listen.input == bind.input);
         let label = if listening_here {
-            "PRESS\u{2026}"
+            tr("PRESS\u{2026}")
         } else {
             preferences.controls.of(bind.action).label(bind.input)
         };
@@ -768,23 +787,25 @@ fn refresh(
 
     let (line, color) = match waiting {
         Some(listen) if listen.input == Input::Gamepad => (
-            format!(
-                "Press the gamepad button for {}. Start gives up, Backspace leaves it empty.",
-                listen.action.label().to_lowercase()
+            trf(
+                "Press the gamepad button for {action}. Start gives up, Backspace leaves it empty.",
+                &[("action", &tr(listen.action.label()).to_lowercase())],
             ),
             theme::NEON,
         ),
         Some(listen) => (
-            format!(
-                "Press the key for {}. Esc gives up, Backspace leaves it empty.",
-                listen.action.label().to_lowercase()
+            trf(
+                "Press the key for {action}. Esc gives up, Backspace leaves it empty.",
+                &[("action", &tr(listen.action.label()).to_lowercase())],
             ),
             theme::NEON,
         ),
         None => (
-            "Pick a place, then press the key or the button it should be. The left stick \
-             always steers."
-                .to_owned(),
+            tr(
+                "Pick a place, then press the key or the button it should be. The left stick \
+                 always steers.",
+            )
+            .to_owned(),
             theme::TEXT_DIM,
         ),
     };

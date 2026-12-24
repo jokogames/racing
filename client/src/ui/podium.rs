@@ -29,6 +29,7 @@ use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use crate::camera::{CameraPlaced, MainCamera};
 use crate::car_model::CarModel;
+use crate::i18n::tr;
 use crate::lobby::{CurrentLobby, Membership, PlayerProgress};
 use crate::race::{CarAssets, RaceView, spawn_car};
 use crate::screen::Screen;
@@ -198,7 +199,7 @@ fn position_color(position: usize) -> Color {
 fn time_text(time_ms: Option<u32>) -> (String, Color) {
     match time_ms {
         Some(time_ms) => (race_time(time_ms), theme::TEXT),
-        None => ("DID NOT FINISH".into(), theme::TEXT_FAINT),
+        None => (tr("DID NOT FINISH").into(), theme::TEXT_FAINT),
     }
 }
 
@@ -334,7 +335,7 @@ fn spawn_page(
         ))
         .with_children(|page| {
             page.spawn((
-                Text::new("RESULTS"),
+                Text::new(tr("RESULTS")),
                 fonts.display(pick(40.0, 26.0)),
                 TextColor(theme::TEXT),
                 TextShadow {

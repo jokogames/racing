@@ -19,6 +19,7 @@ use racing_protocol::{ClientMessage, MAX_FEEDBACK_CHARS};
 use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, button, panel};
+use crate::i18n::tr;
 use crate::net::{Connection, NetEvent, Network};
 use crate::screen::Screen;
 
@@ -179,7 +180,7 @@ fn show_feedback_dialog(
                     .insert(BorderColor::all(BETA.with_alpha(0.7)))
                     .with_children(|card| {
                         card.spawn((
-                            Text::new("FEEDBACK  ·  BUG REPORT"),
+                            Text::new(tr("FEEDBACK  ·  BUG REPORT")),
                             fonts.display(if touchscreen.0 { 24.0 } else { 30.0 }),
                             TextColor(theme::TEXT),
                         ));
@@ -219,7 +220,7 @@ fn show_feedback_dialog(
                             ));
                         });
                         card.spawn((
-                            Text::new("Ctrl+Enter sends, Escape closes."),
+                            Text::new(tr("Ctrl+Enter sends, Escape closes.")),
                             fonts.caption(10.5),
                             theme::CAPTION_SPACING,
                             TextColor(theme::TEXT_FAINT),

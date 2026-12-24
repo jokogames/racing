@@ -15,6 +15,7 @@ use bevy::ui_widgets::{Activate, Button};
 use super::navigation::{LastInput, PointerLeads};
 use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
+use crate::i18n::tr;
 
 pub struct WidgetsPlugin;
 
@@ -83,13 +84,14 @@ pub fn button(fonts: &Fonts, kind: ButtonKind, label: impl Into<String>) -> impl
     button_of_size(fonts, kind, label, size)
 }
 
-/// A button whose label is this big.
+/// A button whose label is this big, in the player's language where the label has a translation.
 pub fn button_of_size(
     fonts: &Fonts,
     kind: ButtonKind,
     label: impl Into<String>,
     size: f32,
 ) -> impl Bundle {
+    let label: String = label.into();
     (
         Node {
             padding: UiRect::axes(px(20), px(9)),
@@ -108,7 +110,7 @@ pub fn button_of_size(
         BoxShadow(Vec::new()),
         children![(
             ButtonLabel,
-            Text::new(label),
+            Text::new(tr(&label)),
             fonts.text(size, 700),
             LetterSpacing::Px(1.0),
             TextColor(theme::TEXT),
