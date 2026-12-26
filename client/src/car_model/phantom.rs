@@ -27,7 +27,7 @@ pub(super) const PHANTOM: Design = Design {
         section(1.00, 0.40, 0.53, 0.68),
         section(1.30, 0.22, 0.50, 0.53),
     ],
-    axles: [axle(1.50, 1.18, 0.34, 0.30), axle(-1.42, 1.24, 0.37, 0.38)],
+    axles: [axle(1.50, 1.18, 0.33, 0.21), axle(-1.42, 1.24, 0.36, 0.26)],
     wings: &[],
     fins: &[],
     nozzles: &[
@@ -40,10 +40,10 @@ pub(super) const PHANTOM: Design = Design {
 
 /// The wing over the tail, one half of it, its tips turned down into the fenders.
 const WING: [Rib; 4] = [
-    rib(0.0, -2.30, -1.92, 1.20),
-    rib(0.80, -2.30, -1.94, 1.21),
-    rib(1.08, -2.31, -1.98, 1.17),
-    rib(1.20, -2.32, -2.02, 1.06),
+    rib(0.0, -2.32, -1.82, 1.22),
+    rib(0.80, -2.32, -1.84, 1.23),
+    rib(1.08, -2.32, -1.90, 1.19),
+    rib(1.20, -2.32, -1.96, 1.06),
 ];
 
 pub(super) fn hull(livery: &Livery, detail: Detail) -> Geometry {
@@ -121,7 +121,7 @@ pub(super) fn hull(livery: &Livery, detail: Detail) -> Geometry {
                 .collect::<Vec<_>>(),
             0.05,
             4 * fine,
-            paint,
+            GRAPHITE,
         );
         // Its end plate, down to the fender.
         g.solid(
@@ -207,8 +207,8 @@ pub(super) fn lights(livery: &Livery, detail: Detail) -> Geometry {
         // The wing's leading edge.
         g.bar(
             &frame,
-            Vec3::new(-1.925, 1.165, side * 0.06),
-            Vec3::new(-1.945, 1.175, side * 0.8),
+            Vec3::new(-1.825, 1.185, side * 0.06),
+            Vec3::new(-1.845, 1.195, side * 0.8),
             0.022,
             accent,
         );

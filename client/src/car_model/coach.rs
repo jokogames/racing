@@ -206,6 +206,10 @@ impl<'a> Coach<'a> {
             let share = index as f32 / (detail.car_refine + 1) as f32;
             stations.push(nose - (nose - tail) / count as f32 * share * share);
         }
+        if detail.car_refine == 0 {
+            // Even the plainest car keeps the turn of its nose.
+            stations.push(nose - 0.17);
+        }
         if !self.open_wheels {
             for axle in &self.design.axles {
                 let radius = axle.radius + ARCH_GAP;
@@ -591,8 +595,11 @@ pub(super) fn blade(g: &mut Geometry, ribs: &[Rib], thick: f32, steps: usize, to
     ];
     let read = |z: f32, of: fn(&Rib) -> f32| {
         curve(
-            &ribs.iter().map(|rib| (rib.z, of(rib))).collect::<Vec<_>>(),
-            z,
+            &ribs
+                .iter()
+                .map(|rib| (rib.z.abs(), of(rib)))
+                .collect::<Vec<_>>(),
+            z.abs(),
         )
     };
     let (from, to) = (ribs[0].z, ribs[ribs.len() - 1].z);

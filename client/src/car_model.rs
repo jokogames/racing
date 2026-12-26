@@ -89,9 +89,9 @@ impl CarModel {
             Self::Comet => "A rocket of a car, narrow, one fin, one big thruster.",
             Self::Bolt => "Broad shoulders, fat wheels and a big wing.",
             Self::Pulse => "Short and round, big wheels at its corners.",
-            Self::Phantom => "The lowest of all, twin fins at its tail.",
+            Self::Phantom => "An endurance racer, low and wide, a fin down its spine.",
             Self::Titan => "High on huge wheels, a light bar on its roof.",
-            Self::Nova => "An open-wheel racer with two wings.",
+            Self::Nova => "A single-seater, its halo over the canopy, two tall wings.",
             Self::Mule => "The test hall's own car.",
         }
     }
@@ -1062,14 +1062,14 @@ mod tests {
             );
             // Stretched since v0.1.23: taller, not flat.
             assert!(max.y > 1.3 && max.y < 1.65, "{model:?} {max}");
-            // The front of the nose is on the middle of the car, blunt on the Titan.
+            // The front of the nose is within the car's middle: a needle on some, blunt on
+            // the Titan, a wide bow on the Phantom.
             let tip = hull.positions().max_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
-            assert!(tip.z.abs() < 0.4, "{model:?} {tip}");
+            assert!(tip.z.abs() < 0.65, "{model:?} {tip}");
         }
     }
 
     /// Every car's thrusters are at the back, and the flames hang behind them.
-    /// the flames hang behind them.
     #[test]
     fn the_thrusters_are_at_the_tail() {
         for model in CarModel::ALL {

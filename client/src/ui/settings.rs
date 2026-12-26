@@ -867,6 +867,8 @@ fn spawn_bindings(commands: &mut Commands, fonts: &Fonts, body: Entity) -> Entit
             let row = commands
                 .spawn(Node {
                     column_gap: px(6),
+                    // The same height whatever its name measures.
+                    height: px(32),
                     align_items: AlignItems::Center,
                     ..default()
                 })
@@ -874,6 +876,7 @@ fn spawn_bindings(commands: &mut Commands, fonts: &Fonts, body: Entity) -> Entit
             commands.entity(row).with_child((
                 Text::new(tr(action.label())),
                 fonts.text(15.0, 600),
+                TextLayout::no_wrap(),
                 TextColor(theme::TEXT),
                 Node {
                     width: px(LABEL_WIDTH),
@@ -954,7 +957,7 @@ const TAB_HEIGHT: (f32, f32) = (374.0, 180.0);
 /// How wide a place in the table of bindings is: "D-pad" and its arrow fit.
 const BIND_WIDTH: f32 = 104.0;
 /// How wide an action's name is in the table, and how many actions the first column holds.
-const LABEL_WIDTH: f32 = 168.0;
+const LABEL_WIDTH: f32 = 230.0;
 const COLUMN_SPLIT: usize = 8;
 
 /// Keeps what the dialog shows in step with what is stored, and with what it is listening for.
