@@ -781,7 +781,7 @@ fn hint_of_size(
                 )],
             ),
             (
-                Text::new(action),
+                Text::new(tr(action)),
                 fonts.text(14.0 * scale, 500),
                 TextColor(theme::TEXT_DIM),
             ),

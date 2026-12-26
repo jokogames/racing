@@ -35,6 +35,8 @@ use crate::quality::Detail;
 
 mod coach;
 mod mule;
+mod nova;
+mod phantom;
 
 use coach::{CARBON, Coach, FOOT, METAL, PAINT, RUBBER, smooth_section, turned};
 
@@ -99,9 +101,9 @@ impl CarModel {
             Self::Comet => &COMET,
             Self::Bolt => &BOLT,
             Self::Pulse => &PULSE,
-            Self::Phantom => &PHANTOM,
+            Self::Phantom => &phantom::PHANTOM,
             Self::Titan => &TITAN,
-            Self::Nova => &NOVA,
+            Self::Nova => &nova::NOVA,
             Self::Mule => &mule::MULE,
         }
     }
@@ -369,35 +371,6 @@ const PULSE: Design = Design {
     light_bar: None,
 };
 
-// Phantom: a hypercar, the lowest of all, its canopy forward, twin fins at the tail.
-const PHANTOM: Design = Design {
-    body: &[
-        section(-2.28, 0.88, 0.32, 0.66),
-        section(-1.80, 1.12, 0.27, 0.72),
-        section(-0.60, 1.06, 0.26, 0.70),
-        section(0.80, 0.92, 0.26, 0.60),
-        section(1.90, 0.62, 0.27, 0.46),
-        section(2.50, 0.22, 0.29, 0.38),
-        section(2.70, 0.03, 0.31, 0.35),
-    ],
-    cabin: &[
-        section(-0.70, 0.42, 0.66, 0.70),
-        section(-0.25, 0.56, 0.67, 0.96),
-        section(0.65, 0.52, 0.62, 0.92),
-        section(1.35, 0.30, 0.52, 0.58),
-    ],
-    axles: [axle(1.55, 1.12, 0.32, 0.26), axle(-1.45, 1.22, 0.36, 0.34)],
-    wings: &[],
-    fins: &[(-2.26, -1.25, 1.08, 0.62), (-2.26, -1.25, 1.08, -0.62)],
-    nozzles: &[
-        nozzle(-2.30, 0.48, -0.55, 0.16, 0.08),
-        nozzle(-2.30, 0.48, 0.0, 0.16, 0.08),
-        nozzle(-2.30, 0.48, 0.55, 0.16, 0.08),
-    ],
-    stripe: &[(-2.2, -1.3), (1.0, 2.55)],
-    light_bar: None,
-};
-
 // Titan: an off-roader, high on huge wheels, a light bar across its roof.
 const TITAN: Design = Design {
     body: &[
@@ -423,47 +396,6 @@ const TITAN: Design = Design {
     ],
     stripe: &[(1.25, 2.15)],
     light_bar: Some((-0.15, 0.15, 1.16)),
-};
-
-// Nova: an open-wheel racer, a needle of a body, its wheels out on arms, two wings.
-const NOVA: Design = Design {
-    body: &[
-        section(-2.10, 0.42, 0.34, 0.74),
-        section(-1.60, 0.56, 0.30, 0.82),
-        section(-0.50, 0.52, 0.29, 0.76),
-        section(0.80, 0.36, 0.30, 0.62),
-        section(1.90, 0.20, 0.32, 0.48),
-        section(2.68, 0.03, 0.35, 0.40),
-    ],
-    cabin: &[
-        section(-0.95, 0.20, 0.76, 0.80),
-        section(-0.60, 0.30, 0.78, 1.02),
-        section(0.05, 0.28, 0.72, 0.96),
-        section(0.45, 0.10, 0.62, 0.68),
-    ],
-    axles: [axle(1.55, 1.18, 0.34, 0.30), axle(-1.35, 1.24, 0.38, 0.38)],
-    wings: &[
-        Wing {
-            back: 2.05,
-            front: 2.45,
-            height: 0.47,
-            span: 1.05,
-            struts: false,
-            end_plates: true,
-        },
-        Wing {
-            back: -2.25,
-            front: -1.80,
-            height: 1.12,
-            span: 0.95,
-            struts: true,
-            end_plates: true,
-        },
-    ],
-    fins: &[],
-    nozzles: &[nozzle(-2.12, 0.54, 0.0, 0.26, 0.15)],
-    stripe: &[(-2.05, -1.65), (0.9, 2.5)],
-    light_bar: None,
 };
 
 /// Where a car's thrusters are, whose flames are drawn from them.
@@ -580,20 +512,19 @@ fn wing(g: &mut Geometry, frame: &Frame, wing: &Wing, livery: &Livery, body: &[S
 /// Made again in v1.0.0-rc.76: one smooth skin with its fenders in it (see `coach.rs`), where the
 /// body was a faceted loft with everything else set on it as boxes.
 pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
-    if livery.model == CarModel::Mule {
-        return mule::hull(livery, detail);
+    match livery.model {
+        CarModel::Mule => return mule::hull(livery, detail),
+        CarModel::Phantom => return phantom::hull(livery, detail),
+        CarModel::Nova => return nova::hull(livery, detail),
+        _ => {}
     }
     let design = livery.model.design();
-    let open_wheels = livery.model == CarModel::Nova;
-    let coach = Coach::new(design, open_wheels);
+    let coach = Coach::new(design, false);
     let mut geometry = Geometry::default();
     let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
     let g = &mut geometry;
     coach.body(g, livery.body, detail);
-    let canopy = matches!(
-        livery.model,
-        CarModel::Comet | CarModel::Phantom | CarModel::Nova
-    );
+    let canopy = livery.model == CarModel::Comet;
     coach.cabin(g, livery.body, canopy, detail);
     // Laid on a coarse skin, a piece needs to stand further off it.
     let off = 0.008 + 0.02 / (1 + detail.car_refine) as f32;
@@ -608,25 +539,23 @@ pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
         g.finish(CARBON.0, CARBON.1);
         // The sill, dark, down the flank between the wheels.
         coach.patch(g, flank, [(3.62, 4.0); 2], side, off, GRAPHITE);
-        if !open_wheels {
-            // An intake behind the front wheel, leaning back, and the door's two lines.
-            let mouth = flank.1 - 0.12;
-            coach.patch(
-                g,
-                (mouth - 0.42, mouth),
-                [(2.8, 3.1), (2.5, 3.35)],
-                side,
-                off + 0.02,
-                UNDERSIDE,
-            );
-            for x in [flank.0 + 0.12, mouth - 0.5] {
-                coach.patch(g, (x, x + 0.014), [(1.6, 3.6); 2], side, off, UNDERSIDE);
-            }
-            // Slats over the front wheel, to let the air out of its arch.
-            for slat in 0..4 {
-                let x = design.axles[0].x - 0.16 + 0.09 * slat as f32;
-                coach.patch(g, (x, x + 0.04), [(1.75, 2.15); 2], side, off, UNDERSIDE);
-            }
+        // An intake behind the front wheel, leaning back, and the door's two lines.
+        let mouth = flank.1 - 0.12;
+        coach.patch(
+            g,
+            (mouth - 0.42, mouth),
+            [(2.8, 3.1), (2.5, 3.35)],
+            side,
+            off + 0.02,
+            UNDERSIDE,
+        );
+        for x in [flank.0 + 0.12, mouth - 0.5] {
+            coach.patch(g, (x, x + 0.014), [(1.6, 3.6); 2], side, off, UNDERSIDE);
+        }
+        // Slats over the front wheel, to let the air out of its arch.
+        for slat in 0..4 {
+            let x = design.axles[0].x - 0.16 + 0.09 * slat as f32;
+            coach.patch(g, (x, x + 0.04), [(1.75, 2.15); 2], side, off, UNDERSIDE);
         }
         // Vents across the bonnet, either side of the stripe.
         for vent in 0..3 {
@@ -639,22 +568,6 @@ pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
         let x = design.cabin[0].x - 0.1;
         coach.patch(g, (x, x + 0.014), [(0.0, 1.9); 2], side, off, UNDERSIDE);
         mirror(g, &frame, design, livery, side);
-        if open_wheels {
-            // The arms out to each wheel, two to a side, spread at the body.
-            for axle in &design.axles {
-                for spread in [-0.24f32, 0.24] {
-                    for y in [0.42, 0.62] {
-                        g.bar(
-                            &frame,
-                            Vec3::new(axle.x + spread, y, side * 0.2),
-                            Vec3::new(axle.x, y, side * (axle.out - axle.width + 0.02)),
-                            0.045,
-                            GRAPHITE,
-                        );
-                    }
-                }
-            }
-        }
     }
     for wing_design in design.wings {
         wing(g, &frame, wing_design, livery, design.body);
@@ -680,10 +593,18 @@ pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
     }
     g.finish(CARBON.0, CARBON.1);
     splitter(g, &coach, design);
+    diffuser(g, &coach, 5);
+    nozzle_rings(g, design, detail);
+    geometry
+}
+
+/// The fins under the tail, letting the air out from under the car.
+fn diffuser(g: &mut Geometry, coach: &Coach, fins: usize) {
+    let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
     let tail = coach.tail();
-    let under = smooth_section(design.body, tail + 0.3);
-    for fin in 0..5 {
-        let z = under.half_width * 0.75 * (fin as f32 / 2.0 - 1.0);
+    let under = smooth_section(coach.design.body, tail + 0.3);
+    for fin in 0..fins {
+        let z = under.half_width * 0.75 * (2.0 * fin as f32 / (fins - 1) as f32 - 1.0);
         g.block(
             &frame,
             Vec3::new(tail + 0.03, under.bottom - 0.09, z - 0.012),
@@ -691,7 +612,10 @@ pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
             GRAPHITE,
         );
     }
-    // A ring of steel round each thruster's mouth.
+}
+
+/// A ring of steel round each thruster's mouth.
+fn nozzle_rings(g: &mut Geometry, design: &Design, detail: Detail) {
     g.finish(METAL.0, METAL.1);
     for nozzle in design.nozzles {
         turned(
@@ -709,7 +633,6 @@ pub fn hull_geometry(livery: &Livery, detail: Detail) -> Geometry {
             |_| STEEL,
         );
     }
-    geometry
 }
 
 /// A point round a thruster's axis, `along` it behind the mouth and `out` from it, in multiples of
@@ -902,11 +825,14 @@ fn nozzle_light(g: &mut Geometry, nozzle: &Nozzle) {
 /// each flank and the light bar, drawn unlit and brighter than white. The wheels' rings are apart
 /// ([`wheel_lights_geometry`]).
 pub fn lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
-    if livery.model == CarModel::Mule {
-        return mule::lights(livery, detail);
+    match livery.model {
+        CarModel::Mule => return mule::lights(livery, detail),
+        CarModel::Phantom => return phantom::lights(livery, detail),
+        CarModel::Nova => return nova::lights(livery, detail),
+        _ => {}
     }
     let design = livery.model.design();
-    let coach = Coach::new(design, livery.model == CarModel::Nova);
+    let coach = Coach::new(design, false);
     let mut geometry = Geometry::default();
     let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
     let accent = Color::LinearRgba(livery.accent);

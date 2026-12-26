@@ -1537,12 +1537,11 @@ fn leave_shortcuts(
     input: MenuInput,
     mut dialog: ResMut<LeaveDialog>,
     settings: Res<super::settings::SettingsDialog>,
-    sub: Res<super::sound_graphics::SoundGraphicsDialog>,
     mut busy_before: Local<bool>,
 ) {
     // The settings opened from the menu answer back themselves, and closing them comes back to
     // the menu: neither on the frame they close, nor while they are up, does back reach the menu.
-    let busy = settings.open || sub.open;
+    let busy = settings.open;
     let was_busy = std::mem::replace(&mut *busy_before, busy);
     if busy || was_busy {
         return;

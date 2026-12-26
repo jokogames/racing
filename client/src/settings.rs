@@ -70,6 +70,8 @@ pub struct Script {
     pub garage: bool,
     /// With the garage, the tab to open it on, by its name (CAR, PAINT, MARKS, TURBO, HORN).
     pub garage_tab: Option<String>,
+    /// Which tab of the settings `settings` opens on, by its English title.
+    pub settings_tab: Option<String>,
     /// Once connected, open the level editor (since v1.0.0-rc11).
     pub editor: bool,
     /// In the editor, press TRY once the draft builds.
@@ -419,6 +421,9 @@ pub fn read() -> Settings {
         /// With --garage, the tab to open: car, paint, trail, marks, turbo or horn.
         #[arg(long, requires = "garage")]
         garage_tab: Option<String>,
+        /// With --settings, the tab they open on: CONTROLS, DRIVING, GRAPHICS, SOUND or SERVER
+        #[arg(long, value_name = "NAME")]
+        settings_tab: Option<String>,
 
         /// Once connected (with --guest or --account), open the level editor.
         #[arg(long)]
@@ -566,10 +571,11 @@ pub fn read() -> Settings {
             create_dialog: args.create_dialog,
             quick_play: args.quick_play,
             ranked: args.ranked,
-            settings: args.settings || args.sound_graphics,
+            settings: args.settings || args.sound_graphics || args.settings_tab.is_some(),
             sound_graphics: args.sound_graphics,
             garage: args.garage,
             garage_tab: args.garage_tab,
+            settings_tab: args.settings_tab,
             editor: args.editor,
             editor_try: args.editor_try,
             mule: args.mule,
@@ -661,10 +667,11 @@ pub fn read() -> Settings {
             create_dialog: has("create_dialog"),
             quick_play: has("quick_play"),
             ranked: has("ranked"),
-            settings: has("settings") || has("sound_graphics"),
+            settings: has("settings") || has("sound_graphics") || get("settings_tab").is_some(),
             sound_graphics: has("sound_graphics"),
             garage: has("garage"),
             garage_tab: get("garage_tab"),
+            settings_tab: get("settings_tab"),
             editor: has("editor"),
             editor_try: has("editor_try"),
             mule: has("mule"),

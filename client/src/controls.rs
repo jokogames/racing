@@ -477,7 +477,7 @@ const STICK_FULL: f32 = 0.94;
 /// The steering a stick's sideways push asks for: nothing in its dead zone, then in proportion up
 /// to full lock, a little short of the rim. In proportion in between: the handling with a gamepad
 /// was judged right as it was, and only its two ends change.
-fn stick_steering(x: f32) -> f32 {
+pub(crate) fn stick_steering(x: f32) -> f32 {
     let amount = ((x.abs() - STICK_DEAD) / (STICK_FULL - STICK_DEAD)).clamp(0.0, 1.0);
     amount.copysign(x)
 }

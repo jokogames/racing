@@ -24,7 +24,7 @@ const ARCH_PAINT: f32 = 0.1;
 pub(super) const FOOT: f32 = 4.0;
 
 pub(super) struct Coach<'a> {
-    design: &'a Design,
+    pub(super) design: &'a Design,
     open_wheels: bool,
 }
 
@@ -457,4 +457,159 @@ pub(super) fn turned(
             );
         }
     }
+}
+
+/// A closed skin through `rings` of points, smooth all over, its two ends capped flat: a pod, a
+/// blade, a pipe. Every ring has as many points, and goes the same way round.
+pub(super) fn tube(g: &mut Geometry, rings: &[Vec<Vec3>], color: impl Fn(usize, usize) -> Color) {
+    let around = rings[0].len();
+    let middle = |ring: &[Vec3]| ring.iter().copied().sum::<Vec3>() / ring.len() as f32;
+    let middles: Vec<Vec3> = rings.iter().map(|ring| middle(ring)).collect();
+    let mut normals = vec![vec![Vec3::ZERO; around]; rings.len()];
+    let corners = |row: usize, column: usize| {
+        let next = (column + 1) % around;
+        [
+            (row, column),
+            (row, next),
+            (row + 1, next),
+            (row + 1, column),
+        ]
+    };
+    for row in 0..rings.len() - 1 {
+        for column in 0..around {
+            let places = corners(row, column);
+            let at = places.map(|(r, c)| rings[r][c]);
+            let facing = (at[2] - at[0]).cross(at[3] - at[1]);
+            let out =
+                at.iter().copied().sum::<Vec3>() / 4.0 - (middles[row] + middles[row + 1]) / 2.0;
+            let facing = if facing.dot(out) < 0.0 {
+                -facing
+            } else {
+                facing
+            };
+            for (r, c) in places {
+                normals[r][c] += facing;
+            }
+        }
+    }
+    for row in 0..rings.len() - 1 {
+        for column in 0..around {
+            let places = corners(row, column);
+            g.facet(
+                places.map(|(r, c)| rings[r][c]),
+                places.map(|(r, c)| normals[r][c].normalize_or(Vec3::Y)),
+                [color(row, column); 4],
+            );
+        }
+    }
+    let last = rings.len() - 1;
+    for (end, other) in [(0, 1), (last, last - 1)] {
+        for column in 0..around {
+            let next = (column + 1) % around;
+            g.quad_facing_away(
+                [
+                    middles[end],
+                    rings[end][column],
+                    rings[end][next],
+                    rings[end][next],
+                ],
+                middles[other],
+                color(end.min(last - 1), column),
+            );
+        }
+    }
+}
+
+/// A rounded square round `at`, across the car: `half` of it along `z` and `y`, the squarer the
+/// higher `square` (2 is an ellipse).
+pub(super) fn squircle(at: Vec3, half: Vec2, square: f32, sides: usize) -> Vec<Vec3> {
+    let power = |v: f32| v.signum() * v.abs().powf(2.0 / square);
+    (0..sides)
+        .map(|index| {
+            let angle = (index as f32 + 0.5) / sides as f32 * TAU;
+            at + Vec3::new(
+                0.0,
+                half.y * power(angle.sin()),
+                half.x * power(angle.cos()),
+            )
+        })
+        .collect()
+}
+
+/// A round pipe along `path`.
+pub(super) fn pipe(g: &mut Geometry, path: &[Vec3], radius: f32, sides: usize, color: Color) {
+    let rings: Vec<Vec<Vec3>> = (0..path.len())
+        .map(|index| {
+            let along = path[(index + 1).min(path.len() - 1)] - path[index.saturating_sub(1)];
+            let along = along.normalize_or(Vec3::X);
+            let side = along.cross(if along.y.abs() < 0.9 {
+                Vec3::Y
+            } else {
+                Vec3::X
+            });
+            let side = side.normalize_or(Vec3::Z);
+            let up = side.cross(along);
+            (0..sides)
+                .map(|step| {
+                    let angle = step as f32 / sides as f32 * TAU;
+                    path[index] + (side * angle.cos() + up * angle.sin()) * radius
+                })
+                .collect()
+        })
+        .collect();
+    tube(g, &rings, |_, _| color);
+}
+
+/// Where a wing's blade passes: how far out from the middle of the car, from which `x` to which,
+/// and how high its top is there.
+#[derive(Clone, Copy)]
+pub(super) struct Rib {
+    pub z: f32,
+    pub back: f32,
+    pub front: f32,
+    pub y: f32,
+}
+
+pub(super) const fn rib(z: f32, back: f32, front: f32, y: f32) -> Rib {
+    Rib { z, back, front, y }
+}
+
+/// A wing's blade through `ribs`, round in front and thin behind, `top` above and dark under.
+pub(super) fn blade(g: &mut Geometry, ribs: &[Rib], thick: f32, steps: usize, top: Color) {
+    /// Shares of its depth from the back, and of its thickness down from the top.
+    const PROFILE: [(f32, f32); 10] = [
+        (0.0, 0.0),
+        (0.35, 0.02),
+        (0.7, 0.05),
+        (0.92, 0.25),
+        (1.0, 0.6),
+        (0.95, 0.9),
+        (0.75, 1.0),
+        (0.45, 0.75),
+        (0.2, 0.4),
+        (0.0, 0.18),
+    ];
+    let read = |z: f32, of: fn(&Rib) -> f32| {
+        curve(
+            &ribs.iter().map(|rib| (rib.z, of(rib))).collect::<Vec<_>>(),
+            z,
+        )
+    };
+    let (from, to) = (ribs[0].z, ribs[ribs.len() - 1].z);
+    let rings: Vec<Vec<Vec3>> = (0..=steps)
+        .map(|step| {
+            let z = mix(from, to, step as f32 / steps as f32);
+            let (back, front) = (read(z, |rib| rib.back), read(z, |rib| rib.front));
+            let y = read(z, |rib| rib.y);
+            PROFILE
+                .iter()
+                .map(|(x, down)| Vec3::new(mix(back, front, *x), y - thick * down, z))
+                .collect()
+        })
+        .collect();
+    tube(
+        g,
+        &rings,
+        |_, column| if column < 4 { top } else { GRAPHITE },
+    );
 }

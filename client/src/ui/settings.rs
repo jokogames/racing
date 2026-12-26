@@ -1,7 +1,8 @@
-//! The settings, in a dialog over the first screen: which key and which gamepad button does what,
-//! and whether anything vibrates. On a touchscreen, where there are no keys, it holds what thumbs
-//! care about instead: which side the steering is on, how large the controls are, and how far the
-//! thumb rolls for full lock.
+//! The settings, in a dialog over the first screen or a race, in tabs since v1.0.0-rc.81: CONTROLS,
+//! which key and which gamepad button does what; DRIVING, how the car answers and whether anything
+//! vibrates; GRAPHICS and SOUND (`sound_graphics.rs`); and SERVER, on the first screen. On a
+//! touchscreen, where there are no keys, CONTROLS holds what thumbs care about instead: which side
+//! the steering is on, how large the controls are, and how far the thumb rolls for full lock.
 //!
 //! A binding is changed by picking it and pressing the key or the button it should be: the dialog
 //! listens for the next one, and the menus stop answering meanwhile, so the arrows, Space and the
@@ -35,7 +36,6 @@ impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsDialog>()
             .init_resource::<Listening>()
-            .add_plugins(super::sound_graphics::plugin)
             .add_systems(OnEnter(Screen::Login), open_scripted)
             .add_systems(OnEnter(Screen::Lobby), open_scripted)
             .add_systems(OnExit(Screen::Login), close)
@@ -45,10 +45,11 @@ impl Plugin for SettingsPlugin {
                 (
                     listen,
                     close_on_back,
-                    super::sound_graphics::close_on_back,
+                    change_tab,
                     show,
+                    fill_tab,
+                    style_tabs,
                     refresh,
-                    super::sound_graphics::show,
                     super::sound_graphics::refresh,
                 )
                     .chain()
@@ -59,11 +60,98 @@ impl Plugin for SettingsPlugin {
     }
 }
 
-/// Whether the dialog is up.
+/// Whether the dialog is up, and the tab it is on, the one it was left on when it opens again.
 #[derive(Resource, Default)]
 pub struct SettingsDialog {
     pub open: bool,
+    tab: Tab,
+    /// The server as typed, once its tab was left: taken up when the dialog closes.
+    typed: Option<String>,
 }
+
+/// The tabs, left to right (since v1.0.0-rc.81, the user's word: "Fais des onglets pour réglages").
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Tab {
+    /// The keys and the buttons; on a phone, where the thumbs go.
+    #[default]
+    Controls,
+    /// How the car answers them.
+    Driving,
+    Graphics,
+    Sound,
+    Server,
+}
+
+impl Tab {
+    const ALL: [Tab; 5] = [
+        Tab::Controls,
+        Tab::Driving,
+        Tab::Graphics,
+        Tab::Sound,
+        Tab::Server,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Controls => "CONTROLS",
+            Tab::Driving => "DRIVING",
+            Tab::Graphics => "GRAPHICS",
+            Tab::Sound => "SOUND",
+            Tab::Server => "SERVER",
+        }
+    }
+
+    /// The tabs there are here. The server is not offered on a phone, whose page already came from
+    /// its server, nor over a race, which changing it would end.
+    fn offered(touchscreen: Touchscreen, screen: Screen) -> impl Iterator<Item = Tab> {
+        Self::ALL
+            .into_iter()
+            .filter(move |tab| *tab != Tab::Server || !touchscreen.0 && screen == Screen::Login)
+    }
+
+    /// The tab `step` further among those offered, wrapping round.
+    fn stepped(self, step: isize, touchscreen: Touchscreen, screen: Screen) -> Tab {
+        let tabs: Vec<Tab> = Self::offered(touchscreen, screen).collect();
+        let at = tabs.iter().position(|tab| *tab == self).unwrap_or(0) as isize;
+        tabs[(at + step).rem_euclid(tabs.len() as isize) as usize]
+    }
+
+    /// Puts back what the tab holds as it first was. The server's is its field.
+    fn reset(self, preferences: &mut Preferences) {
+        let first = Preferences::default();
+        match self {
+            Tab::Controls => {
+                let (roll, pitch) = (
+                    preferences.controls.invert_roll,
+                    preferences.controls.invert_pitch,
+                );
+                preferences.controls = Bindings::default();
+                preferences.controls.invert_roll = roll;
+                preferences.controls.invert_pitch = pitch;
+                preferences.touch = TouchOptions::default();
+            }
+            Tab::Driving => {
+                preferences.controls.invert_roll = first.controls.invert_roll;
+                preferences.controls.invert_pitch = first.controls.invert_pitch;
+                preferences.vibration = first.vibration;
+            }
+            Tab::Graphics => {
+                preferences.graphics = first.graphics;
+                preferences.video = first.video;
+                preferences.display = first.display;
+            }
+            Tab::Sound => preferences.audio = first.audio,
+            Tab::Server => {}
+        }
+    }
+}
+
+#[derive(Component)]
+struct TabButton(Tab);
+
+/// Where the open tab is laid out, and which one is there.
+#[derive(Component)]
+struct TabBody(Option<Tab>);
 
 /// The binding waiting for the next key or button, if one is. While it waits, the menus do not
 /// answer (see `navigation.rs`): what is pressed is the answer.
@@ -174,15 +262,11 @@ const MAX_HOST_CHARS: usize = 80;
 #[derive(Component)]
 struct Help;
 
-#[derive(Component)]
-struct CloseButton;
-
 /// `--settings` opens the dialog at once, for unattended looks at it: on the first screen, or over
 /// the race when the run is headed into a lobby (since v0.1.21).
 fn open_scripted(
     mut script: ResMut<Script>,
     mut dialog: ResMut<SettingsDialog>,
-    mut sub: ResMut<super::sound_graphics::SoundGraphicsDialog>,
     screen: Res<State<Screen>>,
 ) {
     let to_a_lobby =
@@ -194,7 +278,14 @@ fn open_scripted(
         dialog.open = true;
     }
     if std::mem::take(&mut script.sound_graphics) {
-        sub.open = true;
+        dialog.tab = Tab::Graphics;
+    }
+    if let Some(wanted) = script.settings_tab.take()
+        && let Some(tab) = Tab::ALL
+            .into_iter()
+            .find(|tab| tab.label().eq_ignore_ascii_case(&wanted))
+    {
+        dialog.tab = tab;
     }
 }
 
@@ -203,14 +294,8 @@ fn close(mut dialog: ResMut<SettingsDialog>, mut listening: ResMut<Listening>) {
     *listening = Listening::default();
 }
 
-fn close_on_back(
-    input: MenuInput,
-    mut dialog: ResMut<SettingsDialog>,
-    listening: Res<Listening>,
-    sub: Res<super::sound_graphics::SoundGraphicsDialog>,
-) {
-    // Back closes the sub-menu first, which sees it after this.
-    if dialog.open && !sub.open && !listening.active() && !listening.just_ended && input.back() {
+fn close_on_back(input: MenuInput, mut dialog: ResMut<SettingsDialog>, listening: Res<Listening>) {
+    if dialog.open && !listening.active() && !listening.just_ended && input.back() {
         dialog.open = false;
     }
 }
@@ -226,6 +311,7 @@ fn close_button(
 
 fn reset(
     _: On<Activate>,
+    dialog: Res<SettingsDialog>,
     mut preferences: ResMut<StoredPreferences>,
     mut listening: ResMut<Listening>,
     mut hosts: Query<&mut EditableText, With<HostField>>,
@@ -235,11 +321,7 @@ fn reset(
     for mut host in &mut hosts {
         set_text(&mut host, &default_host());
     }
-    preferences.update(|preferences| {
-        preferences.controls = Bindings::default();
-        preferences.touch = TouchOptions::default();
-        preferences.vibration = false;
-    });
+    preferences.update(|preferences| dialog.tab.reset(preferences));
 }
 
 fn start_listening(
@@ -355,10 +437,11 @@ fn listen(
     focus.set(button, FocusCause::Navigated);
 }
 
-/// Draws the dialog when it opens, and takes it down when it closes.
+/// Draws the dialog when it opens, and takes it down when it closes. What its tabs hold is
+/// [`fill_tab`]'s.
 fn show(
     mut commands: Commands,
-    dialog: Res<SettingsDialog>,
+    mut dialog: ResMut<SettingsDialog>,
     fonts: Res<Fonts>,
     touchscreen: Res<Touchscreen>,
     roots: Query<Entity, With<SettingsRoot>>,
@@ -371,13 +454,17 @@ fn show(
     match (dialog.open, roots.single()) {
         (true, Err(_)) => {
             *opener = focus.get();
-            let host = server.preferences.get().host.clone();
-            let first = spawn_dialog(&mut commands, &fonts, *touchscreen, host, *screen.get());
-            focus.set(first, FocusCause::Navigated);
+            dialog.typed = None;
+            if !Tab::offered(*touchscreen, *screen.get()).any(|tab| tab == dialog.tab) {
+                dialog.tab = Tab::Controls;
+            }
+            spawn_dialog(&mut commands, &fonts, *touchscreen, *screen.get());
         }
         (false, Ok(root)) => {
-            if let Ok(host) = hosts.single() {
-                server.play_on(&host.value().to_string());
+            // Still in its field, or kept from when its tab was left.
+            let typed = hosts.single().map(|host| host.value().to_string()).ok();
+            if let Some(typed) = typed.or(dialog.typed.take()) {
+                server.play_on(&typed);
             }
             commands.entity(root).despawn();
             // Back to the button that opened it, so a gamepad carries on from there.
@@ -392,23 +479,22 @@ fn show(
     }
 }
 
-/// Spawns the dialog and returns what takes the focus first.
+/// Spawns the dialog, its tab still empty.
 fn spawn_dialog(
     commands: &mut Commands,
     fonts: &Fonts,
     touchscreen: Touchscreen,
-    host: Option<String>,
     // The first screen, or a lobby since v0.1.21 (the settings over a race).
     screen: Screen,
-) -> Entity {
+) {
     let pick = |desk: f32, phone: f32| touchscreen.pick(desk, phone);
     let card = commands
         .spawn((
             Node {
-                width: px(pick(1220.0, 690.0)),
+                width: px(pick(1220.0, 720.0)),
                 flex_direction: FlexDirection::Column,
                 padding: px(pick(24.0, 12.0)).all(),
-                row_gap: px(pick(6.0, 5.0)),
+                row_gap: px(pick(16.0, 8.0)),
                 border: px(1).all(),
                 border_radius: BorderRadius::all(px(theme::RADIUS)),
                 ..default()
@@ -417,238 +503,71 @@ fn spawn_dialog(
         ))
         // Nearly opaque: the first screen behind it is busy, and a table is read, not glanced at.
         .insert(BackgroundColor(Color::srgba(0.015, 0.03, 0.06, 0.97)))
-        .id();
-    commands.entity(card).with_child((
-        Text::new(tr("SETTINGS")),
-        fonts.display(pick(36.0, 26.0)),
-        TextColor(theme::TEXT),
-        TextShadow {
-            offset: Vec2::new(3.0, 3.0),
-            color: theme::NEON.with_alpha(0.7),
-        },
-        Node {
-            margin: UiRect::bottom(px(pick(6.0, 0.0))),
-            ..default()
-        },
-    ));
-
-    let mut first = None;
-    if touchscreen.0 {
-        // No keys on a phone: what its thumbs care about.
-        // Two columns, so everything is a thumb high and nothing scrolls.
-        let columns = commands
-            .spawn(Node {
-                column_gap: px(24),
+        .with_children(|card| {
+            // The title, and the tabs on its line: a phone has no height to spare.
+            card.spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
                 ..default()
             })
-            .id();
-        commands.entity(card).add_child(columns);
-        for choices in [
-            [Choice::Side, Choice::Size, Choice::Steering],
-            [Choice::Roll, Choice::Pitch, Choice::Vibration],
-        ] {
-            let column = commands
-                .spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    flex_grow: 1.0,
-                    flex_basis: px(0),
-                    row_gap: px(10),
-                    ..default()
-                })
-                .id();
-            commands.entity(columns).add_child(column);
-            for choice in choices {
-                let row = choice_row(commands, fonts, choice, touchscreen);
-                first.get_or_insert(row.1);
-                commands.entity(column).add_child(row.0);
-            }
-        }
-    } else {
-        let caption = |text: &str, width: Val| {
-            (
-                Text::new(text),
-                fonts.caption(13.5),
-                theme::CAPTION_SPACING,
-                TextColor(theme::TITLE),
-                TextLayout::justify(Justify::Center),
-                Node { width, ..default() },
-            )
-        };
-        // Fifteen actions since v0.1.70: two columns of them, driving on the left, the rest on the
-        // right, so the dialog fits a screen 720 high.
-        let columns = commands
-            .spawn(Node {
-                column_gap: px(28),
-                ..default()
-            })
-            .id();
-        commands.entity(card).add_child(columns);
-        let (driving, rest) = Action::ALL.split_at(COLUMN_SPLIT);
-        for (title, actions) in [(tr("CONTROLS"), driving), (tr("MORE"), rest)] {
-            let column = commands
-                .spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(5),
-                    ..default()
-                })
-                .id();
-            commands.entity(columns).add_child(column);
-            commands.entity(column).with_children(|column| {
-                column
-                    .spawn(Node {
-                        column_gap: px(6),
-                        align_items: AlignItems::End,
-                        ..default()
-                    })
-                    .with_children(|header| {
-                        header.spawn((
-                            Text::new(title),
-                            fonts.caption(13.5),
-                            theme::CAPTION_SPACING,
-                            TextColor(theme::TITLE),
-                            Node {
-                                width: px(LABEL_WIDTH),
-                                ..default()
-                            },
-                        ));
-                        header.spawn(caption(tr("KEY"), px(BIND_WIDTH)));
-                        header.spawn(caption(tr("OR"), px(BIND_WIDTH)));
-                        header.spawn(caption(tr("GAMEPAD"), px(BIND_WIDTH)));
-                    });
-            });
-            for &action in actions {
-                let row = commands
-                    .spawn(Node {
-                        column_gap: px(6),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    })
-                    .id();
-                commands.entity(row).with_child((
-                    Text::new(tr(action.label())),
-                    fonts.text(15.0, 600),
+            .with_children(|header| {
+                header.spawn((
+                    Text::new(tr("SETTINGS")),
+                    fonts.display(pick(36.0, 24.0)),
                     TextColor(theme::TEXT),
-                    Node {
-                        width: px(LABEL_WIDTH),
-                        ..default()
+                    TextShadow {
+                        offset: Vec2::new(3.0, 3.0),
+                        color: theme::NEON.with_alpha(0.7),
                     },
                 ));
-                for input in Input::ALL {
-                    let bind = commands
-                        .spawn((
-                            BindButton { action, input },
-                            button(fonts, ButtonKind::Secondary, ""),
-                        ))
-                        .insert(Node {
-                            width: px(BIND_WIDTH),
-                            height: px(32),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            border: px(1.5).all(),
-                            border_radius: BorderRadius::all(px(theme::RADIUS_SMALL)),
-                            ..default()
-                        })
-                        .observe(start_listening)
-                        .id();
-                    first.get_or_insert(bind);
-                    commands.entity(row).add_child(bind);
-                }
-                commands.entity(column).add_child(row);
-            }
-        }
-        commands.entity(card).with_children(|card| {
-            // In a box of its own height, so the card does not jump as the line changes.
-            card.spawn(Node {
-                min_height: px(38),
-                margin: UiRect::vertical(px(4)),
-                ..default()
-            })
-            .with_child((
-                Help,
-                Text::default(),
-                fonts.text(13.5, 400),
-                TextColor(theme::TEXT_DIM),
+                header
+                    .spawn(Node {
+                        column_gap: px(pick(8.0, 5.0)),
+                        ..default()
+                    })
+                    .with_children(|tabs| {
+                        for tab in Tab::offered(touchscreen, screen) {
+                            tabs.spawn((
+                                TabButton(tab),
+                                button(fonts, ButtonKind::Quiet, tab.label()),
+                            ))
+                            .insert(Node {
+                                height: px(pick(38.0, 42.0)),
+                                padding: UiRect::horizontal(px(pick(20.0, 12.0))),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                border: px(1.5).all(),
+                                border_radius: BorderRadius::all(px(theme::RADIUS_SMALL)),
+                                ..default()
+                            })
+                            .observe(activate_tab);
+                        }
+                    });
+            });
+            // As tall whatever the tab, so the card stays where it is from one to the next.
+            card.spawn((
+                TabBody(None),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    min_height: px(pick(TAB_HEIGHT.0, TAB_HEIGHT.1)),
+                    row_gap: px(pick(6.0, 8.0)),
+                    ..default()
+                },
             ));
-        });
-        // Side by side, so the dialog still fits a screen 720 high.
-        let choices = commands
-            .spawn(Node {
-                column_gap: px(28),
-                ..default()
-            })
-            .id();
-        commands.entity(card).add_child(choices);
-        for choice in [Choice::Roll, Choice::Pitch, Choice::Vibration] {
-            let row = choice_row(commands, fonts, choice, touchscreen);
-            commands
-                .entity(row.0)
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.flex_grow = 1.0;
-                    node.flex_basis = px(0);
-                });
-            commands.entity(choices).add_child(row.0);
-        }
-
-        // The server: a host is enough. Not on a phone, whose page already came from its server,
-        // and not over a race, which changing it would end.
-    }
-    if !touchscreen.0 && screen == Screen::Login {
-        let field = commands
-            .spawn((
-                HostField,
-                text_field(
-                    fonts,
-                    "Server",
-                    &host.unwrap_or_else(default_host),
-                    MAX_HOST_CHARS,
-                ),
-            ))
-            .id();
-        commands.entity(card).with_child((
-            Text::new(tr("SERVER")),
-            fonts.caption(13.5),
-            theme::CAPTION_SPACING,
-            TextColor(theme::TITLE),
-            Node {
-                margin: UiRect::top(px(8)),
-                ..default()
-            },
-        ));
-        commands.entity(card).add_child(field);
-        commands.entity(card).with_children(|card| {
             card.spawn(Node {
-                min_height: px(18),
+                justify_content: JustifyContent::SpaceBetween,
                 ..default()
             })
-            .with_child((
-                HostHelp,
-                Text::default(),
-                fonts.text(13.5, 400),
-                TextColor(theme::TEXT_FAINT),
-            ));
-        });
-    }
-
-    commands.entity(card).with_children(|card| {
-        card.spawn(Node {
-            justify_content: JustifyContent::SpaceBetween,
-            margin: UiRect::top(px(pick(10.0, 3.0))),
-            ..default()
+            .with_children(|buttons| {
+                buttons
+                    .spawn(button(fonts, ButtonKind::Quiet, "RESET THIS TAB"))
+                    .observe(reset);
+                buttons
+                    .spawn(button(fonts, ButtonKind::Primary, "CLOSE"))
+                    .observe(close_button);
+            });
         })
-        .with_children(|buttons| {
-            buttons
-                .spawn(button(fonts, ButtonKind::Quiet, "RESET TO DEFAULTS"))
-                .observe(reset);
-            // The sub-menu of the volumes and the graphics (since v1.0.0-rc4).
-            buttons
-                .spawn(button(fonts, ButtonKind::Secondary, "GRAPHICS & SOUND"))
-                .observe(super::sound_graphics::open);
-            buttons
-                .spawn((CloseButton, button(fonts, ButtonKind::Primary, "CLOSE")))
-                .observe(close_button);
-        });
-    });
+        .id();
 
     commands
         .spawn((
@@ -673,44 +592,147 @@ fn spawn_dialog(
             root.spawn((
                 hint_row(),
                 children![
+                    hint(fonts, "Q E", "LB RB", "Tab"),
                     hint(fonts, "Enter", "A", "Change"),
                     hint(fonts, "Backspace", "Start", "Unbind / cancel"),
                     hint(fonts, "Esc", "B", "Close"),
                 ],
             ));
         });
-    first.expect("the dialog has something to pick")
 }
 
-/// How wide a place in the table of bindings is: "D-pad" and its arrow fit.
-const BIND_WIDTH: f32 = 104.0;
-/// How wide an action's name is in the table, and how many actions the first column holds.
-const LABEL_WIDTH: f32 = 168.0;
-const COLUMN_SPLIT: usize = 8;
+/// The shoulders, or Q and E, step through the tabs, wrapping round: not while a binding listens,
+/// nor while a server is being typed.
+fn change_tab(
+    input: MenuInput,
+    mut dialog: ResMut<SettingsDialog>,
+    listening: Res<Listening>,
+    touchscreen: Res<Touchscreen>,
+    screen: Res<State<Screen>>,
+    focus: Res<InputFocus>,
+    fields: Query<(), With<EditableText>>,
+) {
+    if !dialog.open || listening.active() || listening.just_ended {
+        return;
+    }
+    let typing = focus.get().is_some_and(|entity| fields.contains(entity));
+    let key = |key| !typing && input.key(key);
+    let left = key(KeyCode::KeyQ)
+        || input.gamepad(GamepadButton::LeftTrigger)
+        || input.gamepad(GamepadButton::LeftTrigger2);
+    let right = key(KeyCode::KeyE)
+        || input.gamepad(GamepadButton::RightTrigger)
+        || input.gamepad(GamepadButton::RightTrigger2);
+    let step = match (left, right) {
+        (true, false) => -1,
+        (false, true) => 1,
+        _ => return,
+    };
+    dialog.tab = dialog.tab.stepped(step, *touchscreen, *screen.get());
+}
 
-/// A row naming a choice, with the button that shows its value and steps it. Returns the row and
-/// its button.
-fn choice_row(
-    commands: &mut Commands,
-    fonts: &Fonts,
-    choice: Choice,
-    touchscreen: Touchscreen,
-) -> (Entity, Entity) {
-    let value = commands
-        .spawn((choice, button(fonts, ButtonKind::Secondary, "")))
-        .insert(Node {
-            width: px(touchscreen.pick(BIND_WIDTH, 116.0)),
-            flex_shrink: 0.0,
-            height: px(touchscreen.pick(36.0, 46.0)),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border: px(1.5).all(),
-            border_radius: BorderRadius::all(px(theme::RADIUS_SMALL)),
+fn activate_tab(
+    activate: On<Activate>,
+    buttons: Query<&TabButton>,
+    mut dialog: ResMut<SettingsDialog>,
+    mut listening: ResMut<Listening>,
+) {
+    if let Ok(button) = buttons.get(activate.entity) {
+        *listening = Listening::default();
+        dialog.tab = button.0;
+    }
+}
+
+/// The open tab's button stands out from the others.
+fn style_tabs(dialog: Res<SettingsDialog>, mut buttons: Query<(&TabButton, &mut ButtonKind)>) {
+    for (button, mut kind) in &mut buttons {
+        kind.set_if_neq(if button.0 == dialog.tab {
+            ButtonKind::Secondary
+        } else {
+            ButtonKind::Quiet
+        });
+    }
+}
+
+/// Lays out the open tab, whenever it is not the one the dialog shows, and gives it the focus.
+fn fill_tab(
+    mut commands: Commands,
+    mut dialog: ResMut<SettingsDialog>,
+    fonts: Res<Fonts>,
+    touchscreen: Res<Touchscreen>,
+    preferences: Res<StoredPreferences>,
+    mut bodies: Query<(Entity, &mut TabBody)>,
+    hosts: Query<&EditableText, With<HostField>>,
+    mut focus: ResMut<InputFocus>,
+) {
+    let Ok((body, mut shown)) = bodies.single_mut() else {
+        return;
+    };
+    if !dialog.open || shown.0 == Some(dialog.tab) {
+        return;
+    }
+    // What was typed outlives its field: it is taken up when the dialog closes.
+    if let Ok(host) = hosts.single() {
+        dialog.typed = Some(host.value().to_string());
+    }
+    shown.0 = Some(dialog.tab);
+    commands.entity(body).despawn_related::<Children>();
+    let (commands, touchscreen) = (&mut commands, *touchscreen);
+    let first = match dialog.tab {
+        Tab::Controls if touchscreen.0 => spawn_choices(
+            commands,
+            &fonts,
+            touchscreen,
+            body,
+            &[Choice::Side, Choice::Size, Choice::Steering],
+        ),
+        Tab::Controls => spawn_bindings(commands, &fonts, body),
+        Tab::Driving => spawn_choices(
+            commands,
+            &fonts,
+            touchscreen,
+            body,
+            &[Choice::Roll, Choice::Pitch, Choice::Vibration],
+        ),
+        Tab::Graphics => super::sound_graphics::spawn_graphics(commands, &fonts, touchscreen, body),
+        Tab::Sound => super::sound_graphics::spawn_sound(commands, &fonts, touchscreen, body),
+        Tab::Server => {
+            let host = dialog
+                .typed
+                .clone()
+                .or_else(|| preferences.get().host.clone())
+                .unwrap_or_else(default_host);
+            spawn_server(commands, &fonts, touchscreen, body, &host)
+        }
+    };
+    focus.set(first, FocusCause::Navigated);
+}
+
+/// The list a tab's rows go in: as wide as they read well.
+pub(super) fn column(commands: &mut Commands, touchscreen: Touchscreen, body: Entity) -> Entity {
+    let list = commands
+        .spawn(Node {
+            width: touchscreen.pick(px(760), percent(100)),
+            align_self: AlignSelf::Center,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(touchscreen.pick(18.0, 12.0)),
+            margin: UiRect::top(px(touchscreen.pick(12.0, 2.0))),
             ..default()
         })
-        .observe(step_choice)
         .id();
-    let row = commands
+    commands.entity(body).add_child(list);
+    list
+}
+
+/// A row of a tab: what it sets, a line of help under it, and what sets it on the right.
+pub(super) fn row(
+    commands: &mut Commands,
+    fonts: &Fonts,
+    (label, color): (&str, Color),
+    help: &str,
+    controls: &[Entity],
+) -> Entity {
+    commands
         .spawn(Node {
             column_gap: px(12),
             align_items: AlignItems::Center,
@@ -720,25 +742,220 @@ fn choice_row(
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
+                flex_basis: px(0),
                 ..default()
             },
             children![
                 (
-                    Text::new(tr(choice.label())),
+                    Text::new(tr(label)),
                     fonts.text(16.5, 600),
-                    TextColor(theme::TEXT),
+                    TextColor(color),
                 ),
                 (
-                    Text::new(tr(choice.help())),
+                    Text::new(tr(help)),
                     fonts.text(13.0, 400),
                     TextColor(theme::TEXT_FAINT),
                 ),
             ],
         ))
-        .add_child(value)
-        .id();
-    (row, value)
+        .add_children(controls)
+        .id()
 }
+
+/// A button showing a value, which a press changes. `marker` says which to [`refresh`].
+pub(super) fn value_button(
+    commands: &mut Commands,
+    fonts: &Fonts,
+    touchscreen: Touchscreen,
+    width: f32,
+    marker: impl Component,
+) -> Entity {
+    commands
+        .spawn((marker, button(fonts, ButtonKind::Secondary, "")))
+        .insert(Node {
+            width: px(width),
+            flex_shrink: 0.0,
+            height: px(touchscreen.pick(36.0, 46.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: px(1.5).all(),
+            border_radius: BorderRadius::all(px(theme::RADIUS_SMALL)),
+            ..default()
+        })
+        .id()
+}
+
+/// A tab of choices, one under the other. Returns the first one's button.
+fn spawn_choices(
+    commands: &mut Commands,
+    fonts: &Fonts,
+    touchscreen: Touchscreen,
+    body: Entity,
+    choices: &[Choice],
+) -> Entity {
+    let list = column(commands, touchscreen, body);
+    let mut first = None;
+    for &choice in choices {
+        let width = touchscreen.pick(160.0, 150.0);
+        let value = value_button(commands, fonts, touchscreen, width, choice);
+        commands.entity(value).observe(step_choice);
+        first.get_or_insert(value);
+        let label = (choice.label(), theme::TEXT);
+        let row = row(commands, fonts, label, choice.help(), &[value]);
+        commands.entity(list).add_child(row);
+    }
+    first.unwrap_or(body)
+}
+
+/// The table of bindings: which key, which other one and which gamepad button does what. Returns
+/// its first place.
+fn spawn_bindings(commands: &mut Commands, fonts: &Fonts, body: Entity) -> Entity {
+    let caption = |text: &str, width: Val| {
+        (
+            Text::new(text),
+            fonts.caption(13.5),
+            theme::CAPTION_SPACING,
+            TextColor(theme::TITLE),
+            TextLayout::justify(Justify::Center),
+            Node { width, ..default() },
+        )
+    };
+    let mut first = None;
+    // Fifteen actions since v0.1.70: two columns of them, driving on the left, the rest on the
+    // right, so the dialog fits a screen 720 high.
+    let columns = commands
+        .spawn(Node {
+            column_gap: px(28),
+            ..default()
+        })
+        .id();
+    commands.entity(body).add_child(columns);
+    let (driving, rest) = Action::ALL.split_at(COLUMN_SPLIT);
+    for (title, actions) in [(tr("DRIVING"), driving), (tr("MORE"), rest)] {
+        let column = commands
+            .spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5),
+                ..default()
+            })
+            .id();
+        commands.entity(columns).add_child(column);
+        commands.entity(column).with_children(|column| {
+            column
+                .spawn(Node {
+                    column_gap: px(6),
+                    align_items: AlignItems::End,
+                    ..default()
+                })
+                .with_children(|header| {
+                    header.spawn((
+                        Text::new(title),
+                        fonts.caption(13.5),
+                        theme::CAPTION_SPACING,
+                        TextColor(theme::TITLE),
+                        Node {
+                            width: px(LABEL_WIDTH),
+                            ..default()
+                        },
+                    ));
+                    header.spawn(caption(tr("KEY"), px(BIND_WIDTH)));
+                    header.spawn(caption(tr("OR"), px(BIND_WIDTH)));
+                    header.spawn(caption(tr("GAMEPAD"), px(BIND_WIDTH)));
+                });
+        });
+        for &action in actions {
+            let row = commands
+                .spawn(Node {
+                    column_gap: px(6),
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .id();
+            commands.entity(row).with_child((
+                Text::new(tr(action.label())),
+                fonts.text(15.0, 600),
+                TextColor(theme::TEXT),
+                Node {
+                    width: px(LABEL_WIDTH),
+                    ..default()
+                },
+            ));
+            for input in Input::ALL {
+                let bind = commands
+                    .spawn((
+                        BindButton { action, input },
+                        button(fonts, ButtonKind::Secondary, ""),
+                    ))
+                    .insert(Node {
+                        width: px(BIND_WIDTH),
+                        height: px(32),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border: px(1.5).all(),
+                        border_radius: BorderRadius::all(px(theme::RADIUS_SMALL)),
+                        ..default()
+                    })
+                    .observe(start_listening)
+                    .id();
+                first.get_or_insert(bind);
+                commands.entity(row).add_child(bind);
+            }
+            commands.entity(column).add_child(row);
+        }
+    }
+    commands.entity(body).with_children(|body| {
+        // In a box of its own height, so the card does not jump as the line changes.
+        body.spawn(Node {
+            min_height: px(38),
+            margin: UiRect::top(px(8)),
+            ..default()
+        })
+        .with_child((
+            Help,
+            Text::default(),
+            fonts.text(13.5, 400),
+            TextColor(theme::TEXT_DIM),
+        ));
+    });
+    first.unwrap_or(body)
+}
+
+/// The server's field: a host is enough. Returns the field.
+fn spawn_server(
+    commands: &mut Commands,
+    fonts: &Fonts,
+    touchscreen: Touchscreen,
+    body: Entity,
+    host: &str,
+) -> Entity {
+    let list = column(commands, touchscreen, body);
+    let field = commands
+        .spawn((HostField, text_field(fonts, "Server", host, MAX_HOST_CHARS)))
+        .id();
+    commands
+        .entity(list)
+        .with_child((
+            Text::new(tr("The server to play on. A host is enough.")),
+            fonts.text(16.5, 600),
+            TextColor(theme::TEXT),
+        ))
+        .add_child(field)
+        .with_child((
+            HostHelp,
+            Text::default(),
+            fonts.text(13.5, 400),
+            TextColor(theme::TEXT_FAINT),
+        ));
+    field
+}
+
+/// How tall a tab is at least, on a desk and on a phone: as the tallest one.
+const TAB_HEIGHT: (f32, f32) = (374.0, 180.0);
+/// How wide a place in the table of bindings is: "D-pad" and its arrow fit.
+const BIND_WIDTH: f32 = 104.0;
+/// How wide an action's name is in the table, and how many actions the first column holds.
+const LABEL_WIDTH: f32 = 168.0;
+const COLUMN_SPLIT: usize = 8;
 
 /// Keeps what the dialog shows in step with what is stored, and with what it is listening for.
 fn refresh(
@@ -821,14 +1038,17 @@ fn refresh(
 fn host_line(typed: &str) -> (String, Color) {
     if typed.trim().is_empty() {
         return (
-            format!("Empty is the default, {}.", default_host()),
+            trf(
+                "Empty is the default, {host}.",
+                &[("host", &default_host())],
+            ),
             theme::TEXT_FAINT,
         );
     }
     match server_url(typed) {
-        Some(url) => (format!("Plays on {url}"), theme::TEXT_FAINT),
+        Some(url) => (trf("Plays on {url}", &[("url", &url)]), theme::TEXT_FAINT),
         None => (
-            "Not an address: a host such as race.example.org, or localhost.".to_owned(),
+            tr("Not an address: a host such as race.example.org, or localhost.").to_owned(),
             theme::AMBER,
         ),
     }
@@ -962,5 +1182,35 @@ mod tests {
             Choice::Size.step(&mut preferences);
         }
         assert_eq!(Choice::Size.value(&preferences), first);
+    }
+
+    #[test]
+    fn the_tabs_wrap_round_and_the_server_is_only_offered_on_the_first_screen() {
+        let (desk, phone) = (Touchscreen(false), Touchscreen(true));
+        assert_eq!(Tab::Controls.stepped(-1, desk, Screen::Login), Tab::Server);
+        assert_eq!(Tab::Controls.stepped(-1, desk, Screen::Lobby), Tab::Sound);
+        assert_eq!(Tab::Sound.stepped(1, phone, Screen::Login), Tab::Controls);
+        assert_eq!(Tab::offered(desk, Screen::Login).count(), Tab::ALL.len());
+    }
+
+    #[test]
+    fn a_tab_is_reset_alone() {
+        let first = Preferences::default();
+        let mut changed = first.clone();
+        changed.controls.invert_roll = !first.controls.invert_roll;
+        changed.controls.clear(Action::RearView, Input::Key);
+        changed.vibration = !first.vibration;
+        changed.audio.horns = 0;
+        let before = changed.clone();
+
+        Tab::Server.reset(&mut changed);
+        assert_eq!(changed, before);
+        Tab::Controls.reset(&mut changed);
+        assert_ne!(changed.controls.invert_roll, first.controls.invert_roll);
+        assert_eq!(changed.controls.rear_view, first.controls.rear_view);
+        assert_eq!(changed.audio.horns, 0);
+        Tab::Driving.reset(&mut changed);
+        Tab::Sound.reset(&mut changed);
+        assert_eq!(changed, first);
     }
 }

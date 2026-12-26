@@ -40,7 +40,9 @@ use super::safe_area::SafePadding;
 use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, button, hint, panel};
+use crate::bindings::{Bindings, Input};
 use crate::car_model::{CarModel, NEONS, PAINTS};
+use crate::controls::stick_steering;
 use crate::i18n::{tr, trf};
 use crate::lobby::PlayerProgress;
 use crate::net::Network;
@@ -68,6 +70,10 @@ const TURN_RATE: f32 = 0.45;
 const DRAG_RATE: f32 = 0.01;
 /// How long after it is let go it starts turning by itself again, in seconds.
 const DRAG_REST: f32 = 2.5;
+/// How fast what turns the view in a race turns it (since v1.0.0-rc.81), in radians per second: the
+/// right stick pushed all the way, and the rear view's key or button held.
+const STICK_TURN_RATE: f32 = 4.0;
+const REAR_VIEW_TURN_RATE: f32 = 2.8;
 
 pub struct GaragePlugin;
 
@@ -93,6 +99,7 @@ impl Plugin for GaragePlugin {
                     show_level,
                     show_preview,
                     drag_preview,
+                    view_preview,
                     turn_preview,
                     leave,
                 )
@@ -323,6 +330,7 @@ fn spawn_garage(
 ) {
     let pick = |desk: f32, phone: f32| touchscreen.pick(desk, phone);
     chosen.0 = preferences.get().car_look();
+    let view_key = preferences.get().controls.rear_view.label(Input::Key);
     // Touched, so the open tab's tiles are laid out again.
     tab.set_changed();
 
@@ -411,6 +419,7 @@ fn spawn_garage(
                     },
                     children![
                         hint(&fonts, "Q E", "LB RB", "Tab"),
+                        hint(&fonts, view_key, "RS", "Turn the car"),
                         hint(&fonts, "Enter", "A", "Pick"),
                         hint(&fonts, "Esc", "B", "Done"),
                     ],
@@ -1157,6 +1166,56 @@ fn drag_preview(
     }
 }
 
+/// How fast what turns the view in a race asks the car to turn, in radians per second: the right
+/// stick by how far it is pushed, and the rear view, on a key or a gamepad, for as long as it is
+/// held.
+fn view_turn<'a>(
+    controls: &Bindings,
+    keyboard: &ButtonInput<KeyCode>,
+    gamepads: impl Iterator<Item = &'a Gamepad> + Clone,
+) -> f32 {
+    let stick = gamepads
+        .clone()
+        .map(|gamepad| stick_steering(gamepad.right_stick().x))
+        .fold(
+            0.0f32,
+            |most, push| {
+                if push.abs() > most.abs() { push } else { most }
+            },
+        );
+    let rear_view = controls.rear_view.keys().any(|key| keyboard.pressed(key))
+        || gamepads
+            .clone()
+            .any(|gamepad| controls.rear_view.held_on(gamepad));
+    if stick != 0.0 {
+        stick * STICK_TURN_RATE
+    } else if rear_view {
+        REAR_VIEW_TURN_RATE
+    } else {
+        0.0
+    }
+}
+
+/// Turns the car with what turns the view in a race (the user's word on 2026-12-26: "'binding vue'
+/// dans le garage, doit faire tourner la voiture"), and holds off its own turning as a drag does.
+fn view_preview(
+    mut drag: ResMut<Drag>,
+    preferences: Res<StoredPreferences>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    time: Res<Time>,
+    mut previews: Query<&mut Transform, With<Preview>>,
+) {
+    let rate = view_turn(&preferences.get().controls, &keyboard, gamepads.iter());
+    if rate == 0.0 {
+        return;
+    }
+    drag.rest_until = time.elapsed_secs() + DRAG_REST;
+    for mut preview in &mut previews {
+        preview.rotate_y(rate * time.delta_secs());
+    }
+}
+
 fn turn_preview(
     drag: Res<Drag>,
     time: Res<Time>,
@@ -1176,6 +1235,22 @@ mod tests {
 
     /// A press off the panel dragged across turns the car, and it rests from turning by itself; a
     /// press on the panel turns nothing.
+    #[test]
+    fn the_rear_view_held_turns_the_car() {
+        let controls = Bindings::default();
+        let mut keyboard = ButtonInput::default();
+        let turn = |keyboard: &ButtonInput<KeyCode>| view_turn(&controls, keyboard, [].into_iter());
+        assert_eq!(turn(&keyboard), 0.0);
+        keyboard.press(controls.rear_view.keys().next().unwrap());
+        assert_eq!(turn(&keyboard), REAR_VIEW_TURN_RATE);
+        // A gamepad at rest changes nothing.
+        let idle = Gamepad::default();
+        assert_eq!(
+            view_turn(&controls, &keyboard, [&idle].into_iter()),
+            REAR_VIEW_TURN_RATE
+        );
+    }
+
     #[test]
     fn dragging_turns_the_car() {
         let mut app = App::new();
