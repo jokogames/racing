@@ -8,7 +8,8 @@ name: CI
 #   match server, named <app>-<system>-<arch>[-setup].<ext> (see jokogames-com/app/shared/joko.js).
 # - Build web: the browser game.
 # - Release (tags only): the GitHub release of the tag, marked latest. A re-run replaces its files.
-#   macOS runners are scarce: without one the release goes out without macOS, with a warning.
+#   macOS runners are scarce: if none is free within two minutes, macOS is dropped for this version
+#   (build-macos.yml), which goes out without it, with a warning.
 # - Deploy (tags only): the landing page, the browser game and the match server on
 #   https://<DEPLOY_HOST>/racing/ (setup.sh once, then install.sh).
 #
@@ -27,6 +28,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      mac_wait:
+        description: "Seconds to wait for a Mac before doing without (0: drop it at once)"
+        default: "120"
 
 env:
   CARGO_TERM_COLOR: always
@@ -221,62 +226,89 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Built in a run of its own (build-macos.yml), dropped if no Mac takes it within MAC_WAIT seconds:
+  # the version then goes out without macOS and this job stays green, with a warning. A build that
+  # started and failed is an error here, though it does not hold the release back either.
   build-macos:
     name: Build macOS
     needs: check
-    runs-on: macos-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: write
+      contents: read
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TICKET: ${{ github.run_id }}-${{ github.run_attempt }}
+      MAC_WAIT: ${{ inputs.mac_wait || '120' }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: build-macos-${{ hashFiles('Cargo.lock') }}
-          restore-keys: build-macos-
-
-      - name: Build the game
-        run: cargo build --locked --release $GAME_ARGS
-
-      - name: Build the server
-        if: env.SERVER != ''
-        run: cargo build --locked --release $SERVER_ARGS
-
-      - name: Set up .NET (for Velopack)
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 9.0.x
-
-      # Not signed: macOS asks to open it with right-click, Open (the landing page says so).
-      - name: Pack the installer
+      - name: Ask for a Mac
+        id: ask
         run: |
-          dotnet tool install --global vpk --version "$VPK_VERSION"
-          mkdir -p pack dist
-          cp "target/release/$APP" pack/
-          vpk pack --packId "$PACK_ID" --packVersion "$VERSION" \
-            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel osx-arm64 --icon logo/icon.icns \
-            --packDir pack --mainExe "$APP" --outputDir velopack
-          ls -l velopack
+          gh workflow run build-macos.yml --ref "$GITHUB_REF_NAME" -f ticket="$TICKET"
+          for _ in $(seq 30); do
+            run=$(gh run list --workflow build-macos.yml --limit 20 --json databaseId,displayTitle \
+              -q ".[] | select(.displayTitle == \"Build macOS ($TICKET)\") | .databaseId" || true)
+            [ -z "$run" ] || break
+            sleep 3
+          done
+          [ -n "$run" ] || { echo "::error::the macOS build did not start"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
 
-      - name: Name the files
+      - name: Wait for a Mac
+        id: mac
+        env:
+          RUN: ${{ steps.ask.outputs.run }}
         run: |
-          bash deploy/collect.sh macos arm64 velopack dist
-          bash deploy/package-server.sh macos arm64 dist
+          # A job no runner has taken has no runner name, whatever GitHub calls its status.
+          taken() { [ -n "$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" -q '.jobs[0].runner_name // ""' || true)" ]; }
+          end=$((SECONDS + MAC_WAIT))
+          while ! taken; do
+            if [ "$SECONDS" -ge "$end" ]; then
+              gh run cancel "$RUN" || true
+              echo "::warning::no Mac free after $MAC_WAIT s: this version goes out without macOS"
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Follow the build
+        if: steps.mac.outputs.found == 'true'
+        env:
+          RUN: ${{ steps.ask.outputs.run }}
+        run: |
+          until result=$(gh run view "$RUN" --json status,conclusion -q 'select(.status == "completed") | .conclusion') && [ -n "$result" ]; do
+            sleep 20
+          done
+          if [ "$result" != success ]; then
+            echo "::error::the macOS build ended in $result: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+            exit 1
+          fi
+
+      - name: Fetch the build
+        if: steps.mac.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: dist
+          run-id: ${{ steps.ask.outputs.run }}
+          github-token: ${{ github.token }}
 
       - name: Upload
+        if: steps.mac.outputs.found == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: macos
           path: dist/*
           if-no-files-found: error
+
+      - name: Stop the build with this run
+        if: cancelled() && steps.ask.outputs.run != ''
+        run: gh run cancel "${{ steps.ask.outputs.run }}" || true
 
   build-web:
     name: Build web
