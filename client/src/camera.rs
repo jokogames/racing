@@ -149,11 +149,11 @@ const BESIDE_EDGE: f32 = 1.5;
 const TRACK_SIDE_AHEAD: f32 = 45.0;
 /// Or as far as the car goes in this many seconds, if that is further (since v1.0.0-rc.83: at 800
 /// km/h it was gone by before it was seen).
-const TRACK_SIDE_SECONDS: f32 = 1.3;
+const TRACK_SIDE_SECONDS: f32 = 0.9;
 const TRACK_SIDE_OUT: f32 = 6.0;
 /// How far past it the car is when the next one takes over, in meters; how many meters around the
 /// car its zoom keeps in the picture, half of them, and how far in it goes.
-const GONE_BY: f32 = 150.0;
+const GONE_BY: f32 = 110.0;
 const ZOOM_WIDTH: f32 = 9.0;
 const FOV_ZOOMED: f32 = 8.0 * PI / 180.0;
 /// How far from the wall it stands, in meters, on the road.

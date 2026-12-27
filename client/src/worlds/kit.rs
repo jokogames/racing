@@ -552,6 +552,7 @@ pub fn cylinder(
     high: Color,
 ) {
     let sides = geometry.fewer(sides, wide.max(end));
+    let closed = end > 0.05 && geometry.detail(end) > 0.35;
     let axis = (to - from).normalize_or(Vec3::Y);
     let (u, v) = around(axis);
     let slope = (wide - end) / from.distance(to).max(1e-3);
@@ -578,7 +579,7 @@ pub fn cylinder(
             ],
             [low, low, high, high],
         );
-        if end > 0.05 {
+        if closed {
             geometry.quad(
                 [
                     to,
@@ -973,7 +974,7 @@ pub fn bough(
     let end = from + out * long - Vec3::Y * droop;
     let up = |tilt: f32| (Vec3::Y + out * 0.55 + side * tilt).normalize();
     let half = wide / 2.0;
-    if leaves.detail(wide * 2.0) < 0.6 {
+    if leaves.detail(wide) < 0.75 {
         // Seen from afar, its two halves are flat.
         for turn in [-1.0f32, 1.0] {
             let edge = elbow + side * turn * half;
@@ -1018,19 +1019,30 @@ pub fn conifer(parts: &mut Parts, at: Vec3, tall: f32, kind: &Conifer, dice: &mu
         parts.leaves.fewer(boughs, wide * 1.5),
     );
     let foot = shade(bark, 0.55);
-    turned(
-        &mut parts.wild,
-        at - Vec3::Y * trunk,
-        &[
-            (trunk * 1.9, 0.0),
-            (trunk * 1.25, trunk * 2.0),
-            (trunk, tall * 0.12 + trunk * 2.0),
-            (trunk * 0.72, tall * 0.55),
-            (trunk * 0.08, tall * 0.98),
-        ],
-        if trunk > 2.0 { 12 } else { 6 },
-        |step| if step == 0 { foot } else { bark },
-    );
+    if parts.wild.detail(trunk) < 0.4 {
+        // A thin one far off: a stick of one color.
+        turned(
+            &mut parts.wild,
+            at - Vec3::Y * trunk,
+            &[(trunk * 1.2, 0.0), (trunk * 0.1, tall * 0.98)],
+            5,
+            |_| bark,
+        );
+    } else {
+        turned(
+            &mut parts.wild,
+            at - Vec3::Y * trunk,
+            &[
+                (trunk * 1.9, 0.0),
+                (trunk * 1.25, trunk * 2.0),
+                (trunk, tall * 0.12 + trunk * 2.0),
+                (trunk * 0.72, tall * 0.55),
+                (trunk * 0.08, tall * 0.98),
+            ],
+            if trunk > 2.0 { 12 } else { 6 },
+            |step| if step == 0 { foot } else { bark },
+        );
+    }
     let turn = dice.range(0.0, TAU);
     for tier in 0..tiers {
         let share = tier as f32 / tiers as f32;

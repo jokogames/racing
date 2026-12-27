@@ -86,7 +86,11 @@ impl Geometry {
 
     /// How many of its `sides` something round, `size` meters wide, is drawn with.
     pub fn fewer(&self, sides: usize, size: f32) -> usize {
-        let least = if sides > 4 { 5 } else { 3 };
+        let least = match sides {
+            0..=4 => 3,
+            _ if size < 0.6 => 4,
+            _ => 5,
+        };
         ((sides as f32 * self.detail(size)).round() as usize).clamp(least.min(sides), sides)
     }
 

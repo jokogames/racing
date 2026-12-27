@@ -100,8 +100,8 @@ pub fn forest(site: &mut Site) -> Surfaces {
             } else {
                 (tall * 0.19).min(place.gap - 1.0)
             },
-            tiers: if near { 11 } else { 7 },
-            boughs: if near { 9 } else { 6 },
+            tiers: if near { 10 } else { 6 },
+            boughs: if near { 8 } else { 6 },
             bark,
             deep,
             tip: blend(tip, Color::srgb(0.42, 0.5, 0.3), dice.range(0.0, 0.5)),

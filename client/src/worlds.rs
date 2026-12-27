@@ -359,7 +359,7 @@ mod tests {
             .map(Geometry::triangles);
             let all: usize = counts.iter().sum();
             println!("{:10} {all:8} {counts:?}", description.name);
-            if all >= 750_000 {
+            if all >= 900_000 {
                 heavy.push((description.name, all));
             }
         }

@@ -588,45 +588,76 @@ fn for_each_road_segment(track: &Track, mut f: impl FnMut(TrackPoint, TrackPoint
 /// [`for_each_road_segment`], the segments that carry straight on from one another taken as one, up
 /// to [`RUN`] meters: a straight needs no more triangles than its length asks for.
 fn for_each_road_run(track: &Track, mut f: impl FnMut(TrackPoint, TrackPoint)) {
+    for_each_road_run_from(track, None, |a, b, _| f(a, b));
+}
+
+/// [`for_each_road_run`], with how far along the lap each run starts; none goes over a multiple of
+/// `every` meters.
+fn for_each_road_run_from(
+    track: &Track,
+    every: Option<f32>,
+    mut f: impl FnMut(TrackPoint, TrackPoint, f32),
+) {
     let mut run: Vec<TrackPoint> = Vec::new();
-    for_each_road_segment(track, |a, b, _| {
-        let goes_on = run
-            .last()
-            .is_some_and(|last| last.position == a.position && straight(&run, &b));
+    let mut from = 0.0;
+    for_each_road_segment(track, |a, b, distance| {
+        let goes_on = run.last().is_some_and(|last| {
+            last.position == a.position
+                && every.is_none_or(|every| (from / every) as usize == (distance / every) as usize)
+                && in_one_piece(&run, &b, from, distance)
+        });
         if !goes_on {
             if let (Some(first), Some(last)) = (run.first(), run.last()) {
-                f(*first, *last);
+                f(*first, *last, from);
             }
             run.clear();
             run.push(a);
+            from = distance;
         }
         run.push(b);
     });
     if let (Some(first), Some(last)) = (run.first(), run.last()) {
-        f(*first, *last);
+        f(*first, *last, from);
     }
 }
 
 /// The longest stretch of road drawn in one piece, in meters.
 const RUN: f32 = 40.0;
 
+/// In a bend a piece of road is at most this long, in meters, and ends at a multiple of it: the road,
+/// its underside and the walls on its edges are cut at the same places and meet.
+const BEND: f32 = 8.0;
+
+/// Whether the run of road begun at `from` may go on over the segment at `distance`, which ends at
+/// `end`: a straight as long as it is one, a bend as long as nobody sees it is made of straights
+/// (since v1.0.0-rc.83: every meter of a bend used to be a piece of its own).
+fn in_one_piece(run: &[TrackPoint], end: &TrackPoint, from: f32, distance: f32) -> bool {
+    straight(run, end)
+        || ((from / BEND) as usize == (distance / BEND) as usize && within(run, end, 0.04, 0.004))
+}
+
 /// Whether a flat piece of road from the first point of `run` to `end` passes through every point
 /// between them, within a couple of millimeters.
 fn straight(run: &[TrackPoint], end: &TrackPoint) -> bool {
-    const OFF: f32 = 0.002;
+    let start = &run[0];
+    end.position.distance(start.position) <= RUN
+        && start.direction.distance(end.direction) <= 1e-4
+        && within(run, end, 0.002, 0.002)
+}
+
+/// Whether a flat piece of road from the first point of `run` to `end` passes every point between
+/// them no farther than `aside` meters on the ground, `off` in height at the middle and the edges.
+fn within(run: &[TrackPoint], end: &TrackPoint, aside: f32, off: f32) -> bool {
     let start = &run[0];
     let reach = end.position.distance(start.position);
-    if reach > RUN || start.direction.distance(end.direction) > 1e-4 {
-        return false;
-    }
     run[1..].iter().all(|point| {
         let share = point.position.distance(start.position) / reach;
         let near = |at: f32, a: f32, b: f32, off: f32| (at - (a + (b - a) * share)).abs() < off;
         let middle = start.position.lerp(end.position, share);
-        point.position.distance(middle) < OFF
-            && near(point.height, start.height, end.height, OFF)
-            && near(point.half_width, start.half_width, end.half_width, OFF)
-            && near(point.bank, start.bank, end.bank, 1e-5)
+        point.position.distance(middle) < aside
+            && near(point.height, start.height, end.height, off)
+            && near(point.half_width, start.half_width, end.half_width, aside)
+            && near(point.bank, start.bank, end.bank, off / 200.0)
     })
 }
 

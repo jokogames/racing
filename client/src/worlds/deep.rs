@@ -27,7 +27,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
     });
     let bounds = (site.min, site.max);
     site.terrain(
-        17.0,
+        20.0,
         320.0,
         5.0,
         15.0,
@@ -58,7 +58,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
     site.lamps(104.0, 9.0, Color::srgb(0.12, 0.2, 0.26), LAMP);
     let mut dice = Dice::new(0xABE5);
     tube(site);
-    for place in site.places(0xD0E5, 175.0, 40.0, 260.0) {
+    for place in site.places(0xD0E5, 200.0, 40.0, 260.0) {
         site.stand_away(place.gap);
         let floor = site.floor(place.at);
         let wide = (place.gap * 0.6).clamp(20.0, 54.0) * dice.range(0.7, 1.0);
@@ -79,7 +79,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
         Color::srgb(0.22, 0.66, 0.66),
         Color::srgb(0.84, 0.4, 0.58),
     ];
-    for place in site.places(0xC0AA, 15.0, 5.0, 72.0) {
+    for place in site.places(0xC0AA, 17.5, 5.0, 66.0) {
         site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, site.floor(place.at) - 0.4, place.at.y);
         let paint = corals[dice.below(corals.len())];
@@ -101,7 +101,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
                     &mut site.parts.wild,
                     at,
                     Vec3::new(size, size * 0.8, size),
-                    14,
+                    11,
                     shade(paint, 0.4),
                     paint,
                 );
@@ -179,7 +179,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
         }
     }
     site.stand_away(0.0);
-    for place in site.places(0x1E11, 78.0, -30.0, 210.0) {
+    for place in site.places(0x1E11, 90.0, -30.0, 210.0) {
         if dice.below(3) == 0 {
             continue;
         }
@@ -246,7 +246,7 @@ fn tube(site: &mut Site) {
         let light = shade(zone_neon(site.track, start), 1.6);
         for points in ribs.iter().flatten() {
             site.parts.made.finish(0.25, 0.3);
-            pipe(&mut site.parts.made, points, 0.8, 8, white);
+            pipe(&mut site.parts.made, points, 0.8, 6, white);
             site.parts.made.finish(0.5, 0.0);
             let belly: Vec<Vec3> = points.iter().map(|at| *at - Vec3::Y * 0.85).collect();
             pipe(&mut site.parts.neon, &belly, 0.15, 4, light);
@@ -345,18 +345,24 @@ fn habitat(site: &mut Site, at: Vec3, floor: f32, wide: f32, dice: &mut Dice) {
                 turn.sin() * up.cos(),
             ) * wide
     };
+    // Fewer pieces for those that stand far off.
+    let (up, round) = if parts.made.detail(wide) < 0.9 {
+        (5, 16)
+    } else {
+        (9, 30)
+    };
     for rib in 0..10 {
         let turn = TAU * rib as f32 / 10.0;
-        let points: Vec<Vec3> = (0..=9)
-            .map(|step| arc(turn, PI / 2.0 * step as f32 / 9.0))
+        let points: Vec<Vec3> = (0..=up)
+            .map(|step| arc(turn, PI / 2.0 * step as f32 / up as f32))
             .collect();
-        pipe(&mut parts.made, &points, wide * 0.013, 6, white);
+        pipe(&mut parts.made, &points, wide * 0.013, 5, white);
     }
-    for up in [0.45f32, 0.95] {
-        let points: Vec<Vec3> = (0..=30)
-            .map(|step| arc(TAU * step as f32 / 30.0, up))
+    for high in [0.45f32, 0.95] {
+        let points: Vec<Vec3> = (0..=round)
+            .map(|step| arc(TAU * step as f32 / round as f32, high))
             .collect();
-        pipe(&mut parts.made, &points, wide * 0.01, 5, white);
+        pipe(&mut parts.made, &points, wide * 0.01, 4, white);
     }
     parts.made.finish(0.5, 0.0);
     // The glass, thicker to the eye at its edge than it is in front.
@@ -422,7 +428,10 @@ fn branch(
     let low = shade(paint, 0.35 + 0.16 * (3 - forks) as f32);
     let high = shade(paint, 0.55 + 0.18 * (3 - forks) as f32);
     cylinder(geometry, from, to, wide, wide * 0.68, 6, low, high);
-    if forks == 0 || (forks == 1 && geometry.detail(2.5) < 0.75) {
+    if forks == 0
+        || (forks == 1 && geometry.detail(2.5) < 0.8)
+        || (forks == 2 && geometry.detail(2.5) < 0.6)
+    {
         return;
     }
     for _ in 0..2 + dice.below(2) {
@@ -447,7 +456,13 @@ fn branch(
 /// Weed reaching for the light, swaying one way.
 fn kelp(site: &mut Site, at: Vec3, tall: f32, dice: &mut Dice) {
     let (deep, tip) = (Color::srgb(0.06, 0.18, 0.15), Color::srgb(0.36, 0.5, 0.28));
-    for _ in 0..4 {
+    // Farther from the road, fewer stems and larger leaves.
+    let (stems, steps, leaves) = if site.parts.leaves.detail(4.0) > 0.85 {
+        (4, 9, 10)
+    } else {
+        (3, 5, 7)
+    };
+    for _ in 0..stems {
         let foot = at + Vec3::new(dice.range(-2.0, 2.0), 0.0, dice.range(-2.0, 2.0));
         let (tall, phase) = (tall * dice.range(0.6, 1.0), dice.range(0.0, TAU));
         let place = |share: f32| {
@@ -457,17 +472,19 @@ fn kelp(site: &mut Site, at: Vec3, tall: f32, dice: &mut Dice) {
                 (share * 4.0 + phase).cos() * 1.1,
             )
         };
-        let points: Vec<Vec3> = (0..=9).map(|step| place(step as f32 / 9.0)).collect();
+        let points: Vec<Vec3> = (0..=steps)
+            .map(|step| place(step as f32 / steps as f32))
+            .collect();
         pipe(&mut site.parts.leaves, &points, 0.13, 4, deep);
-        for leaf in 1..10 {
-            let share = leaf as f32 / 10.0;
+        for leaf in 1..leaves {
+            let share = leaf as f32 / leaves as f32;
             let angle = phase + leaf as f32 * 2.4;
             bough(
                 &mut site.parts.leaves,
                 place(share),
                 Vec3::new(angle.cos(), 0.0, angle.sin()),
                 3.2,
-                0.9,
+                if leaves == 10 { 0.9 } else { 1.2 },
                 1.0,
                 -1.6,
                 deep,

@@ -6,8 +6,8 @@ use bevy::prelude::*;
 use racing_sim::track::{Track, TrackPoint};
 
 use super::{
-    MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_road_segment,
-    for_each_segment, girders, markings, on_road, road, road_strips, start_line, straight,
+    MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_road_run_from,
+    for_each_segment, girders, in_one_piece, markings, on_road, road, road_strips, start_line,
     underside,
 };
 use crate::geometry::{Frame, Geometry};
@@ -66,12 +66,11 @@ pub fn course(onto: &mut Onto, track: &Track, paint: &Paint) {
 /// The road laid in plates that follow its bends, each a shade of its own: something to see go by
 /// on a wide road, without a joint fine enough to shimmer far ahead.
 fn plated_road(geometry: &mut Geometry, track: &Track, paint: &Paint) {
-    const LONG: f32 = 20.0;
+    const LONG: f32 = 24.0;
     const COLUMNS: usize = 4;
-    let count = (track.length() / LONG).round();
     let strips = road_strips();
-    for_each_road_segment(track, |a, b, distance| {
-        let row = (distance / track.length() * count) as usize;
+    for_each_road_run_from(track, Some(LONG), |a, b, distance| {
+        let row = (distance / LONG) as usize;
         for index in 0..strips {
             let column = index * COLUMNS / strips;
             let plate = (row * COLUMNS + column) as u32;
@@ -171,7 +170,7 @@ pub fn barriers(onto: &mut Onto, track: &Track, colors: &Paint) {
             let goes_on = run.last().is_some_and(|last| last.position == a.position)
                 && striped(from) == striped(distance)
                 && distance - from < CELL
-                && straight(&run, &b);
+                && in_one_piece(&run, &b, from, distance);
             if missing || !goes_on {
                 piece(from, &run);
                 run.clear();

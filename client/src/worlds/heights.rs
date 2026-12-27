@@ -949,19 +949,19 @@ pub fn sky(site: &mut Site) -> Surfaces {
     let mut dice = Dice::new(0x5C1E);
     let cloud = Color::srgb(0.8, 0.8, 0.87);
     site.water(level, cloud);
-    for place in site.places(0xC10D, 105.0, -200.0, 900.0) {
+    for place in site.places(0xC10D, 125.0, -200.0, 900.0) {
         site.stand_away(place.gap);
         let size = dice.range(40.0, 105.0);
         let high = size * dice.range(0.24, 0.5);
         let at = Vec3::new(place.at.x, level - high * 0.25, place.at.y);
-        for puff in 0..3 {
+        for puff in 0..if place.gap < 450.0 { 3 } else { 2 } {
             let off = Vec2::from_angle(dice.range(0.0, TAU)) * size * 0.55 * puff as f32 * 0.6;
             let share = 1.0 - puff as f32 * 0.24;
             egg(
                 &mut site.parts.leaves,
                 at + Vec3::new(off.x, 0.0, off.y),
                 Vec3::new(size, high, size * 0.8) * share,
-                14,
+                if place.gap < 300.0 { 12 } else { 9 },
                 shade(cloud, 0.72),
                 Color::srgb(0.9, 0.88, 0.92),
             );
@@ -974,7 +974,7 @@ pub fn sky(site: &mut Site) -> Surfaces {
     site.lamps(112.0, 9.0, Color::srgb(0.72, 0.6, 0.4), LAMP);
     banners(site, 520.0, 260.0);
     for (index, place) in site
-        .places(0x15AD, 185.0, 34.0, 620.0)
+        .places(0x15AD, 195.0, 34.0, 620.0)
         .into_iter()
         .enumerate()
     {
@@ -1044,12 +1044,12 @@ fn viaduct(site: &mut Site, stone: Color) {
 
 /// An island: a garden on top, bare rock hanging under it.
 fn island(site: &mut Site, at: Vec3, wide: f32, index: usize, dice: &mut Dice, marble: Color) {
-    const SIDES: usize = 22;
+    let sides = site.parts.wild.fewer(22, wide * 0.15);
     let rock = Color::srgb(0.5, 0.44, 0.48);
     let grass = Color::srgb(0.34, 0.44, 0.32);
     let shift = Vec2::new(dice.range(0.0, 500.0), dice.range(0.0, 500.0));
     let rim = |side: usize| {
-        let angle = TAU * (side % SIDES) as f32 / SIDES as f32;
+        let angle = TAU * (side % sides) as f32 / sides as f32;
         let out = Vec2::from_angle(angle);
         (out, 1.0 + 0.3 * noise(shift + out * 1.6))
     };
@@ -1081,7 +1081,7 @@ fn island(site: &mut Site, at: Vec3, wide: f32, index: usize, dice: &mut Dice, m
         )
     };
     for ring in 0..rings.len() - 1 {
-        for side in 0..SIDES {
+        for side in 0..sides {
             let mut quad = [
                 place(ring, side),
                 place(ring, side + 1),
@@ -1107,7 +1107,8 @@ fn island(site: &mut Site, at: Vec3, wide: f32, index: usize, dice: &mut Dice, m
         Color::srgb(0.92, 0.7, 0.5),
         Color::srgb(0.46, 0.62, 0.46),
     ];
-    for _ in 0..(wide * 0.42) as usize {
+    let trees = wide * 0.42 * site.parts.leaves.detail(wide * 0.5);
+    for _ in 0..trees as usize {
         let off = Vec2::from_angle(dice.range(0.0, TAU)) * dice.range(0.35, 0.88) * wide;
         let tall = dice.range(8.0, 15.0);
         let tip = blossom[(index + dice.below(2)) % 3];
@@ -1226,7 +1227,7 @@ fn island(site: &mut Site, at: Vec3, wide: f32, index: usize, dice: &mut Dice, m
     }
     if index % 2 == 0 {
         // A stream going over the edge.
-        let side = dice.below(SIDES);
+        let side = dice.below(sides);
         let (out, push) = rim(side);
         let out = Vec3::new(out.x, 0.0, out.y);
         let across = out.cross(Vec3::Y) * wide * 0.055;
