@@ -532,8 +532,8 @@ mod tests {
         let frame = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
         let mut geometry = Geometry::default();
         geometry.bevelled_block(&frame, Vec3::ZERO, Vec3::splat(4.0), 0.5, Color::WHITE);
-        // Six faces, twelve edges, eight corners, two triangles each.
-        assert_eq!(geometry.triangles(), 52);
+        // Six faces and twelve edges of two triangles each, eight corners of one.
+        assert_eq!(geometry.triangles(), 44);
         for (position, normal) in geometry.positions().zip(geometry.normals()) {
             assert!(
                 (position - Vec3::splat(2.0)).dot(normal) > 0.0,

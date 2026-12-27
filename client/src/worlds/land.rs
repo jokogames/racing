@@ -717,6 +717,21 @@ pub fn summit(site: &mut Site) -> Surfaces {
             chalet(site, place.at, dice.range(0.0, TAU), &mut dice);
         }
     }
+    // Peaks all round, over the road at its highest.
+    for place in site.places(0x9EA2, 330.0, 230.0, 700.0) {
+        let wide = dice.range(210.0, 330.0).min((place.gap - 30.0) * 0.9);
+        let foot = site.floor(place.at).min(place.road) - 30.0;
+        let top = place.road + dice.range(30.0, 210.0) * wide / 240.0;
+        let at = Vec3::new(place.at.x, foot, place.at.y);
+        peak(
+            &mut site.parts.wild,
+            at,
+            wide,
+            top - foot,
+            &mut dice,
+            (rock, Color::srgb(0.8, 0.84, 0.92)),
+        );
+    }
     cable_cars(site);
     // The observatory on the highest ground beside the road.
     let best = site
@@ -1076,6 +1091,7 @@ pub fn dam(site: &mut Site) -> Surfaces {
         }
     }
     site.stand_away(0.0);
+    cliffs(site, &pine);
     pylons(site);
     penstocks(site);
     // Turbine halls down in the valley.
@@ -1254,6 +1270,155 @@ fn great_wall(site: &mut Site, wall_x: f32, crest: f32, foot: f32) {
         Vec3::Y,
         Color::srgb(0.07, 0.2, 0.25),
     );
+}
+
+/// Cliffs near the road, a river falling from each into its own mist, a rainbow across it.
+fn cliffs(site: &mut Site, pine: &Conifer) {
+    let rock = Color::srgb(0.4, 0.42, 0.47);
+    let mut dice = Dice::new(0xCA5C);
+    // The rocks of a row, this far apart, this far off the road.
+    const ROCKS: usize = 9;
+    const APART: f32 = 13.0;
+    const OFF: f32 = 40.0;
+    for (index, distance) in site.along(430.0, 120.0).into_iter().enumerate() {
+        let point = site.track.point_at(distance);
+        let flat = |at: Vec3| Vec2::new(at.x, at.z);
+        let first = if index % 2 == 0 { 1.0 } else { -1.0 };
+        let mut stand = None;
+        for side in [first, -first] {
+            let lateral = side * (point.half_width + OFF);
+            let base = site.beside(&point, lateral, 0.0);
+            let toward = (site.beside(&point, lateral - side, 0.0) - base)
+                .with_y(0.0)
+                .normalize();
+            let along = Vec3::Y.cross(toward);
+            let half = ROCKS as f32 / 2.0 * APART;
+            // No other road where it stands or behind it.
+            let free = [-1.0, -0.5, 0.0, 0.5, 1.0].iter().all(|part| {
+                [0.0, -24.0].iter().all(|back| {
+                    site.near(flat(base + along * half * *part + toward * *back))
+                        .gap
+                        > 21.0
+                })
+            });
+            if free {
+                stand = Some((base, toward, along));
+                break;
+            }
+        }
+        let Some((base, toward, along)) = stand else {
+            continue;
+        };
+        site.stand_away(OFF - 14.0);
+        let tall = dice.range(44.0, 70.0);
+        let falls = ROCKS / 2;
+        for rock_index in 0..ROCKS {
+            let across = rock_index as f32 - falls as f32;
+            let fall = rock_index == falls;
+            let share = 1.0 - 0.13 * across.abs();
+            for (back, higher) in [(0.0, 0.8_f32), (-17.0, 1.06)] {
+                let at = base
+                    + along * (across * APART + dice.range(-2.0, 2.0) * f32::from(!fall))
+                    + toward * (back - if fall { 5.0 } else { 0.0 });
+                let floor = site.floor(flat(at)).min(base.y);
+                let wide = if fall { 10.0 } else { dice.range(10.0, 14.0) };
+                let higher = if fall { higher.max(0.98) } else { higher };
+                let up = (tall * share * higher * dice.range(0.92, 1.08)).max(8.0);
+                let tone = shade(rock, dice.range(0.85, 1.12));
+                boulder(
+                    &mut site.parts.wild,
+                    at.with_y(floor - 3.0),
+                    Vec3::new(wide, up, wide),
+                    &mut dice,
+                    tone,
+                );
+                if back < 0.0 && !fall && dice.below(2) == 0 {
+                    let high = dice.range(9.0, 16.0);
+                    let kind = Conifer {
+                        trunk: high * 0.024,
+                        wide: high * 0.24,
+                        tiers: 6,
+                        boughs: 6,
+                        ..*pine
+                    };
+                    let top = at.with_y(floor + up * 0.9 - 3.0);
+                    conifer(&mut site.parts, top, high, &kind, &mut dice);
+                }
+            }
+        }
+        // The water: from over the lip, out, and down, in strands of its own white.
+        let foot = site.floor(flat(base + toward * 12.0));
+        let lip = foot + tall * 0.8;
+        let path = |down: f32| {
+            let out = 1.0 + 11.0 * down.min(0.25).sqrt() * 2.0 + 3.0 * down;
+            base.with_y(lip + (foot - 1.0 - lip) * down * down.max(0.35)) + toward * out
+        };
+        const STRANDS: usize = 9;
+        const STEPS: usize = 9;
+        for strand in 0..STRANDS {
+            let middle = (strand as f32 + 0.5) / STRANDS as f32 * 2.0 - 1.0;
+            let light = dice.range(0.3, 0.8) * (1.0 - 0.35 * middle * middle);
+            let (wide, end) = (dice.range(0.7, 1.5), dice.range(0.9, 1.0));
+            for step in 0..STEPS {
+                let (a, b) = (
+                    step as f32 / STEPS as f32 * end,
+                    (step + 1) as f32 / STEPS as f32 * end,
+                );
+                let edge = |side: f32, down: f32| {
+                    path(down) + along * (middle * (5.0 + 3.0 * down) + side * wide)
+                };
+                let seen = |down: f32| {
+                    let light = light * smooth(0.0, 0.12, down) * (0.75 + 0.5 * down);
+                    Color::srgb(light * 0.9, light, light * 1.06)
+                };
+                site.parts.glow.quad_shaded(
+                    [edge(-1.0, a), edge(1.0, a), edge(1.0, b), edge(-1.0, b)],
+                    toward,
+                    [seen(a), seen(a), seen(b), seen(b)],
+                );
+            }
+        }
+        let spray = base.with_y(foot) + toward * 15.0;
+        for puff in 0..6 {
+            let across = puff as f32 - 2.5;
+            smoke(
+                &mut site.parts.glow,
+                spray + along * across * 6.0 + Vec3::Y * (5.0 - across.abs()),
+                dice.range(9.0, 15.0),
+                Color::srgb(0.26, 0.29, 0.32),
+            );
+        }
+        // The rainbow in the spray.
+        let bands = [
+            Color::srgb(0.15, 0.02, 0.02),
+            Color::srgb(0.15, 0.08, 0.01),
+            Color::srgb(0.13, 0.13, 0.02),
+            Color::srgb(0.02, 0.13, 0.05),
+            Color::srgb(0.02, 0.07, 0.16),
+            Color::srgb(0.08, 0.03, 0.14),
+        ];
+        const ARCS: usize = 16;
+        for (band, light) in bands.into_iter().enumerate() {
+            let at = |arc: usize, edge: f32| {
+                let turn = PI * arc as f32 / ARCS as f32;
+                let wide = 27.0 - (band as f32 + edge) * 1.1;
+                spray + toward * 2.0 + (along * turn.cos() + Vec3::Y * turn.sin()) * wide
+            };
+            for arc in 0..ARCS {
+                site.parts.glow.quad_shaded(
+                    [
+                        at(arc, 0.0),
+                        at(arc + 1, 0.0),
+                        at(arc + 1, 1.0),
+                        at(arc, 1.0),
+                    ],
+                    toward,
+                    [light; 4],
+                );
+            }
+        }
+    }
+    site.stand_away(0.0);
 }
 
 /// Power lines striding across the valley.

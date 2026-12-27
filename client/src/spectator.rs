@@ -8,7 +8,8 @@
 //!   played out from above.
 //! - **TV** (since v1.0.0-rc.83): the shots of the finish, cut one after the other: beside the car,
 //!   ahead of it, from a post by the road. `--camera low`, `beside`, `ahead`, `crane` or `side`
-//!   keeps to one of them, for films, and `--watch-player` to the one player among bots.
+//!   keeps to one of them, for films, and `--watch-player` to the one player among bots,
+//!   `--watch-car <number>` to any car.
 //! - **FREE**: flown anywhere: the left stick or W, A, S, D move, the right stick or the arrows
 //!   look, the triggers or Space and Shift climb and sink.
 //!
@@ -17,6 +18,7 @@
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use racing_protocol::CarId;
 use racing_sim::car::Car;
 
 use crate::camera::{FollowCar, MainCamera};
@@ -123,12 +125,18 @@ fn watching(view: &RaceView) -> bool {
     view.own_car.is_none()
 }
 
-/// `--watch-player`: the car watched is the first a person drives.
+/// `--watch-player`: the car watched is the first a person drives. `--watch-car`: the one asked for.
 fn watch_the_player(
     script: Res<Script>,
     current: Res<CurrentLobby>,
     mut spectated: ResMut<Spectated>,
 ) {
+    if let Some(car) = script.watch_car {
+        if spectated.0 != Some(CarId(car)) {
+            spectated.0 = Some(CarId(car));
+        }
+        return;
+    }
     if !script.watch_player {
         return;
     }

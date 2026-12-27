@@ -759,6 +759,47 @@ pub fn boulder(geometry: &mut Geometry, at: Vec3, size: Vec3, dice: &mut Dice, c
     }
 }
 
+/// A mountain's peak, flat-faced: ridges running down from its point, gullies between them, `rock`
+/// at its foot and `snow` higher up.
+pub fn peak(
+    geometry: &mut Geometry,
+    foot: Vec3,
+    wide: f32,
+    tall: f32,
+    dice: &mut Dice,
+    (rock, snow): (Color, Color),
+) {
+    const RINGS: usize = 6;
+    const SIDES: usize = 14;
+    let shift = Vec2::new(dice.range(0.0, 900.0), dice.range(0.0, 900.0));
+    let lean = Vec3::new(dice.range(-0.12, 0.12), 0.0, dice.range(-0.12, 0.12)) * wide;
+    let place = |ring: usize, side: usize| {
+        let (side, up) = (side % SIDES, ring as f32 / RINGS as f32);
+        let turn = TAU * side as f32 / SIDES as f32;
+        let ridge = if side.is_multiple_of(2) { 1.0 } else { 0.78 };
+        let rough = noise(shift + Vec2::new(ring as f32 * 1.7, side as f32 * 1.3));
+        let out = wide * (1.0 - up).powf(0.92) * ridge * (1.0 + 0.45 * rough);
+        let rise = tall * (up + 0.09 * rough * f32::from(u8::from(ring != RINGS)));
+        foot + lean * up + Vec3::new(turn.cos() * out, rise, turn.sin() * out)
+    };
+    for ring in 0..RINGS {
+        let tone = |ring: usize| blend(rock, snow, (ring as f32 - 1.0) / 2.0);
+        for side in 0..SIDES {
+            let corners = [
+                place(ring, side),
+                place(ring, side + 1),
+                place(ring + 1, side + 1),
+                place(ring + 1, side),
+            ];
+            geometry.quad_facing_away_shaded(
+                corners,
+                foot + Vec3::Y * tall * 0.2,
+                [tone(ring), tone(ring), tone(ring + 1), tone(ring + 1)],
+            );
+        }
+    }
+}
+
 /// A spire of crystal or of ice leaning a little.
 pub fn crystal(
     geometry: &mut Geometry,

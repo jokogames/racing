@@ -113,6 +113,8 @@ pub struct Script {
     pub camera_cycle: Option<f32>,
     /// Watching, keep to the one player among bots.
     pub watch_player: bool,
+    /// Watching, keep to the car of this number, the player's being 0 and the bots' after it.
+    pub watch_car: Option<u16>,
     /// As a spectator, start with this camera: chase, orbit, top, tv or free, or keep to one of
     /// tv's shots: low, beside, beside-right, ahead, crane or side.
     pub camera: Option<String>,
@@ -384,6 +386,10 @@ pub fn read() -> Settings {
         #[arg(long)]
         watch_player: bool,
 
+        /// As a spectator, watch the car of this number: the player's 0, the bots' after it.
+        #[arg(long)]
+        watch_car: Option<u16>,
+
         /// On the first screen, press QUICK PLAY after this many seconds, as a player would.
         #[arg(long, conflicts_with = "who")]
         press_quick_play: Option<f32>,
@@ -626,6 +632,7 @@ pub fn read() -> Settings {
             watch: args.watch,
             camera_cycle: args.camera_cycle,
             watch_player: args.watch_player,
+            watch_car: args.watch_car,
             camera: args.camera,
             press_quick_play: args.press_quick_play,
             clean: args.clean,
@@ -730,6 +737,7 @@ pub fn read() -> Settings {
             watch: get("watch"),
             camera_cycle: get("camera_cycle").and_then(|value| value.parse().ok()),
             watch_player: has("watch_player"),
+            watch_car: None,
             camera: get("camera"),
             press_quick_play: None,
             clean: has("clean"),

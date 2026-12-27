@@ -638,13 +638,13 @@ pub fn ice(site: &mut Site) -> Surfaces {
     let (deep, white) = (Color::srgb(0.16, 0.46, 0.62), Color::srgb(0.8, 0.92, 0.98));
     let snow = Color::srgb(0.74, 0.84, 0.92);
     site.road(&Paint {
-        road: Color::srgb(0.42, 0.55, 0.64),
+        road: Color::srgb(0.22, 0.33, 0.43),
         faint: Color::srgb(0.72, 0.84, 0.92),
         barrier: Color::srgb(0.16, 0.3, 0.46),
         stripe: ORANGE,
         edge: white,
         dark: Color::srgb(0.1, 0.16, 0.24),
-        plates: 0.0,
+        plates: 0.12,
     });
     let level = site.lowest - 7.0;
     site.water(level, Color::srgb(0.2, 0.36, 0.46));

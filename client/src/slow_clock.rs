@@ -14,6 +14,7 @@ use bevy::platform::time::Instant;
 static SLOWED: OnceLock<(Instant, f64)> = OnceLock::new();
 
 /// Makes the clock run `times` slower, from now.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn slow_down(times: f64) {
     let _ = SLOWED.set((Instant::now(), times.max(1.0)));
 }
