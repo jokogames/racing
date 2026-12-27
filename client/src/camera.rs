@@ -151,6 +151,11 @@ const TRACK_SIDE_AHEAD: f32 = 45.0;
 /// km/h it was gone by before it was seen).
 const TRACK_SIDE_SECONDS: f32 = 1.3;
 const TRACK_SIDE_OUT: f32 = 6.0;
+/// How far past it the car is when the next one takes over, in meters; how many meters around the
+/// car its zoom keeps in the picture, half of them, and how far in it goes.
+const GONE_BY: f32 = 150.0;
+const ZOOM_WIDTH: f32 = 9.0;
+const FOV_ZOOMED: f32 = 8.0 * PI / 180.0;
 /// How far from the wall it stands, in meters, on the road.
 const TRACK_SIDE_IN: f32 = 4.0;
 const TRACK_SIDE_HEIGHT: f32 = 5.5;
@@ -702,6 +707,13 @@ fn show_finish(
     // Without a track — which should not happen in a lobby — every shot falls back to the car.
     let from_car = |elapsed| shot.eye(car_position, forward, left_of_car, elapsed);
 
+    // Gone by and away: the next camera down the road takes over.
+    if let Some(stand) = chase.stand {
+        let away = car_position - stand;
+        if away.length() > GONE_BY && away.dot(forward) > 0.0 {
+            chase.stand = None;
+        }
+    }
     let eye = match (shot, ground.track) {
         // A shot that stands still is worked out once, when it starts.
         (Shot::TrackSide { left }, Some(track)) => *chase
@@ -713,6 +725,11 @@ fn show_finish(
     };
     transform.translation = ground.frame(eye);
     transform.look_at(car_position + Vec3::Y * LOOK_HEIGHT, Vec3::Y);
+    if matches!(shot, Shot::TrackSide { .. }) {
+        // Zooming on the car as it comes and goes, as a television camera does.
+        let away = transform.translation.distance(car_position).max(1.0);
+        return (2.0 * (ZOOM_WIDTH / away).atan()).clamp(FOV_ZOOMED, FOV_WIDE);
+    }
     shot.fov(car)
 }
 

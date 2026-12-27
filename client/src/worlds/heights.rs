@@ -30,7 +30,7 @@ pub fn orbit(site: &mut Site) -> Surfaces {
     rings(site);
     wheel(site);
     let mut dice = Dice::new(0x0B17);
-    for place in site.places(0x501A, 210.0, 90.0, 420.0) {
+    for place in site.places(0x501A, 250.0, 90.0, 420.0) {
         let turn = dice.range(0.0, TAU);
         let height = place.road + dice.range(-70.0, 60.0);
         let at = Vec3::new(place.at.x, height, place.at.y);
@@ -71,7 +71,7 @@ pub fn orbit(site: &mut Site) -> Surfaces {
 
 /// The station's frame under the road: two lattices along its edges, tied across.
 fn keel(site: &mut Site) {
-    const EVERY: f32 = 26.0;
+    const EVERY: f32 = 32.0;
     let stops = site.along(EVERY, 0.0);
     let step = site.track.length() / (site.track.length() / EVERY).round();
     for distance in stops {
@@ -106,7 +106,7 @@ fn rings(site: &mut Site) {
         let great = index % 3 == 0;
         let radius = half + if great { 15.0 } else { 9.0 };
         let thick = if great { 2.4 } else { 1.1 };
-        const PIECES: usize = 40;
+        const PIECES: usize = 36;
         let ring = |radius: f32, along: f32| -> Vec<Vec3> {
             (0..=PIECES)
                 .map(|piece| {
@@ -316,7 +316,7 @@ fn solar_wing(site: &mut Site, at: Vec3, turn: f32, dice: &mut Dice) {
         frame.point(Vec3::new(long, 0.0, 0.0)),
         2.6,
         2.6,
-        6.0,
+        11.0,
         0.4,
         STEEL,
     );

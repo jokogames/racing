@@ -148,7 +148,12 @@ fn into_video(
     queued: &Mutex<usize>,
 ) -> std::io::Result<()> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::net::TcpListener;
+    use std::process::Command;
+    // A local connection rather than a pipe: on Windows ffmpeg took a pipe that was slow to fill
+    // for one that had ended, and images were lost or cut short.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("tcp://{}", listener.local_addr()?);
     let mut early = std::collections::BTreeMap::new();
     let mut next = 0;
     let mut encoder = None;
@@ -162,30 +167,28 @@ fn into_video(
                 let size = image.size();
                 let blue_first =
                     format!("{:?}", image.texture_descriptor.format).starts_with("Bgra");
-                encoder = Some(
-                    Command::new("ffmpeg")
-                        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt"])
-                        .arg(if blue_first { "bgr0" } else { "rgb0" })
-                        .args(["-s", &format!("{}x{}", size.x, size.y)])
-                        .args(["-r", &fps.to_string(), "-i", "-"])
-                        // Nearly lossless and quick: it is cut and written again after.
-                        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "12"])
-                        .args(["-pix_fmt", "yuv420p", "-threads", "2"])
-                        .arg(path)
-                        .stdin(Stdio::piped())
-                        .spawn()?,
-                );
+                let child = Command::new("ffmpeg")
+                    .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt"])
+                    .arg(if blue_first { "bgr0" } else { "rgb0" })
+                    .args(["-s", &format!("{}x{}", size.x, size.y)])
+                    .args(["-r", &fps.to_string(), "-i", &address])
+                    // Nearly lossless and quick: it is cut and written again after.
+                    .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "12"])
+                    .args(["-pix_fmt", "yuv420p", "-threads", "2"])
+                    .arg(path)
+                    .stdin(std::process::Stdio::null())
+                    .spawn()?;
+                encoder = Some((child, listener.accept()?.0));
             }
-            let input = encoder.as_mut().and_then(|encoder| encoder.stdin.as_mut());
-            if let (Some(input), Some(pixels)) = (input, image.data.as_ref()) {
+            if let (Some((_, input)), Some(pixels)) = (encoder.as_mut(), image.data.as_ref()) {
                 input.write_all(pixels)?;
             }
             next += 1;
             // The last one counts once the file is closed: the game quits when none is waiting.
             if next == images
-                && let Some(mut encoder) = encoder.take()
+                && let Some((mut encoder, input)) = encoder.take()
             {
-                drop(encoder.stdin.take());
+                drop(input);
                 encoder.wait()?;
             }
             if let Ok(mut queued) = queued.lock() {

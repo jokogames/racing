@@ -297,10 +297,10 @@ pub fn signs(plain: &mut Geometry, track: &Track, paint: &Paint) {
     const BLOCK: f32 = 14.0;
     /// The arrows: how far apart, how far each of their arms reaches back and aside, how thick
     /// they are, and how hard the road has to turn for them, in radians a meter.
-    const EVERY: f32 = 46.0;
-    const BACK: f32 = 7.0;
-    const ASIDE: f32 = 8.0;
-    const THICK: f32 = 2.6;
+    const EVERY: f32 = 30.0;
+    const BACK: f32 = 3.6;
+    const ASIDE: f32 = 4.2;
+    const THICK: f32 = 1.3;
     const TURNING: f32 = 1.0 / 900.0;
     const PIECES: usize = 4;
     let (color, dark) = (
@@ -372,7 +372,7 @@ pub fn signs(plain: &mut Geometry, track: &Track, paint: &Paint) {
         }
     }
 
-    // And down the middle, two chevrons now and then: the way, and how fast it goes by.
+    // And down the middle, three chevrons now and then: the way, and how fast it goes by.
     const APART: f32 = 150.0;
     let pairs = (track.length() / APART) as usize;
     for pair in 0..pairs {
@@ -380,19 +380,19 @@ pub fn signs(plain: &mut Geometry, track: &Track, paint: &Paint) {
         if (-3..4).any(|off| track.in_gap(middle + off as f32 * 10.0)) {
             continue;
         }
-        for (offset, share) in [(0.0, 0.62), (9.0, 0.78)] {
+        for (offset, share) in [(0.0, 0.4), (5.0, 0.6), (10.0, 0.8)] {
             let tip = middle - offset;
             let color = crate::palette::zone_neon(track, tip).mix(&paint.road, share);
             for arm in [1.0f32, -1.0] {
                 for piece in 0..PIECES {
                     let at = |share: f32, along: f32| {
-                        let point = track.point_at(tip - 6.0 * share + along);
-                        on_road(track, point, arm * 7.0 * share, MARKING_HEIGHT)
+                        let point = track.point_at(tip - 2.6 * share + along);
+                        on_road(track, point, arm * 3.2 * share, MARKING_HEIGHT)
                     };
                     let near = piece as f32 / PIECES as f32;
                     let far = (piece + 1) as f32 / PIECES as f32;
                     plain.quad_facing_up(
-                        [at(near, 0.0), at(near, -3.0), at(far, -3.0), at(far, 0.0)],
+                        [at(near, 0.0), at(near, -1.3), at(far, -1.3), at(far, 0.0)],
                         color,
                     );
                 }
