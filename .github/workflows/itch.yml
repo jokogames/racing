@@ -1,0 +1,74 @@
+name: itch.io
+
+# The game's page on itch.io, the same in every Joko Games project: the latest release's plain builds
+# and the browser game that is online, sent with butler (deploy/itch.sh).
+#
+# CI calls it at the end of a version, once it is online; "Run workflow" does it again by hand, for
+# the latest release. Without the BUTLER_API_KEY secret or without the page, it warns and does
+# nothing. Nothing waits for it: a failure here holds neither the release nor the deployment back.
+#
+# Sending files never makes a page public: that is a setting of the page itself.
+#
+# Secret: BUTLER_API_KEY. Variable: ITCH_TARGET (optional), the page if it is not jokogames/racing.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      only_look:
+        description: "Only look for the page, send nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: itch
+
+env:
+  TARGET: ${{ vars.ITCH_TARGET || 'jokogames/racing' }}
+  TITLE: Racing
+  APP: racing-client
+  FILES: racing
+  PLAY_URL: https://jokogames.com/racing/play/
+  WEB_SERVER: jokogames.com/racing
+
+jobs:
+  itch:
+    name: Publish on itch.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Look for the page
+        id: page
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: bash deploy/itch.sh look
+
+      - name: Prepare the files
+        if: steps.page.outputs.found == 'true' && !inputs.only_look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash deploy/itch.sh stage target/itch
+
+      - name: Install butler
+        if: steps.page.outputs.found == 'true' && !inputs.only_look
+        run: |
+          curl -fsSL --retry 3 https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default -o /tmp/butler.zip
+          unzip -q /tmp/butler.zip -d "$HOME/butler"
+          chmod +x "$HOME/butler/butler"
+          "$HOME/butler/butler" version
+          echo "$HOME/butler" >> "$GITHUB_PATH"
+
+      - name: Send to itch.io
+        if: steps.page.outputs.found == 'true' && !inputs.only_look
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          bash deploy/itch.sh push target/itch
+          echo "Racing $(cat target/itch/version) is on itch.io ($TARGET)" >> "$GITHUB_STEP_SUMMARY"

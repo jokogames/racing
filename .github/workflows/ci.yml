@@ -1,7 +1,7 @@
 name: CI
 
 # The same jobs in every Joko Games project, so each run reads alike:
-#   Check -> Build Windows / Build Linux / Build macOS / Build web -> Release -> Deploy
+#   Check -> Build Windows / Build Linux / Build macOS / Build web -> Release -> Deploy -> itch.io
 #
 # - Check: the tag matches Cargo.toml, format, clippy (game, server, browser), tests.
 # - Build <system>: the game (plain executable + Velopack installer that updates itself) and the
@@ -12,6 +12,8 @@ name: CI
 #   (build-macos.yml), which goes out without it, with a warning.
 # - Deploy (tags only): the landing page, the browser game and the match server on
 #   https://<DEPLOY_HOST>/racing/ (setup.sh once, then install.sh).
+# - itch.io (tags only): the same version on the game's itch.io page (itch.yml, started by hand too),
+#   once it is online. Without the BUTLER_API_KEY secret or the page, it only warns.
 #
 # Racing keeps a few things of its own: the Windows installer's Velopack id and channel (StarRacer,
 # win) that installed games already update from, the game server shipped with its data, the
@@ -21,7 +23,7 @@ name: CI
 # A version tag (v*) runs everything. "Run workflow" (workflow_dispatch) builds everything and
 # publishes nothing: a dry run. A push without a tag runs nothing.
 #
-# Secrets: DEPLOY_SSH_KEY. Variables: DEPLOY_HOST, GAME_SERVER (the server the installed game
+# Secrets: DEPLOY_SSH_KEY, BUTLER_API_KEY (optional, for itch.io). Variables: DEPLOY_HOST, GAME_SERVER (the server the installed game
 # plays on, as jokogames.com/racing).
 
 on:
@@ -510,3 +512,13 @@ jobs:
           [ "$old" = "301 ${url}play/" ] || { echo "::error::/$NAME/play/ does not redirect to ${url}play/"; exit 1; }
           [ "$old_ws" != 404 ] || { echo "::error::/$NAME/ws no longer reaches the game server"; exit 1; }
           echo "Racing ${GITHUB_REF_NAME#v} is live at $url" >> "$GITHUB_STEP_SUMMARY"
+
+  # After the deployment: the browser game sent there is the one online, which its server matches.
+  itch:
+    name: itch.io
+    needs: deploy
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.deploy.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/itch.yml
+    secrets: inherit
