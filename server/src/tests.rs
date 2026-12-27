@@ -785,6 +785,7 @@ async fn a_chosen_look_is_seen_in_the_lobby() {
         mark_glow: 2,
         turbo: 2,
         mark_color: 3,
+        turbo_color: 5,
     };
     send(&mut socket, &ClientMessage::SetLook(look)).await;
     enter(&mut socket, ClientMessage::QuickPlay)
@@ -803,6 +804,7 @@ async fn a_chosen_look_is_seen_in_the_lobby() {
         mark_glow: 2,
         turbo: 2,
         mark_color: 3,
+        turbo_color: 5,
     };
     send(&mut other, &ClientMessage::SetLook(wild)).await;
     enter(&mut other, ClientMessage::QuickPlay)

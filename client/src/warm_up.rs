@@ -47,6 +47,18 @@ const FINISH_FRAMES: u32 = 30;
 /// However it goes, the first screen comes after this many seconds.
 const GIVE_UP_SECONDS: f32 = 25.0;
 
+/// Whether something else keeps the loading screen up once everything is ready, and what it says in
+/// the meantime: an update of an installed game (`update.rs`).
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub enum Hold {
+    #[default]
+    No,
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "android"), allow(dead_code))]
+    Quiet,
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "android"), allow(dead_code))]
+    Saying(String),
+}
+
 pub struct WarmUpPlugin;
 
 impl Plugin for WarmUpPlugin {
@@ -54,6 +66,7 @@ impl Plugin for WarmUpPlugin {
         let pipelines = Pipelines::default();
         app.insert_resource(pipelines.clone())
             .init_resource::<Progress>()
+            .init_resource::<Hold>()
             .add_systems(OnEnter(Screen::Loading), spawn_screen)
             .add_systems(
                 Update,
@@ -230,6 +243,7 @@ fn advance(
     mut car_assets: Option<ResMut<CarAssets>>,
     turbo: Option<Res<crate::turbo_fx::TurboAssets>>,
     ring: Option<Res<crate::burst::RingMesh>>,
+    hold: Res<Hold>,
     roots: Query<Entity, With<WarmUpRoot>>,
     loose: Query<Entity, (With<WarmUpScene>, Without<ChildOf>, Without<WarmUpRoot>)>,
     mut next: ResMut<NextState<Screen>>,
@@ -254,7 +268,7 @@ fn advance(
         }
     }
 
-    if progress.seconds > GIVE_UP_SECONDS {
+    if progress.seconds > GIVE_UP_SECONDS && *hold == Hold::No {
         warn!(
             step = ?progress.step,
             made = now.0,
@@ -265,7 +279,7 @@ fn advance(
         return;
     }
     if progress.step == Step::Done {
-        if progress.quiet >= FINISH_FRAMES {
+        if progress.quiet >= FINISH_FRAMES && *hold == Hold::No {
             info!(
                 pipelines = now.0 - progress.first_made.unwrap_or(0),
                 seconds = %format_args!("{:.1}", progress.seconds),
@@ -388,7 +402,7 @@ fn advance(
             let facing = crate::world::rotation_on_surface(heading, Vec2::ZERO);
             let place = Transform::from_translation(at).with_rotation(facing);
             // Every turbo skin, burning.
-            for layers in &turbo.meshes {
+            for layers in turbo.own_colors() {
                 for mesh in layers {
                     commands.spawn((
                         WarmUpScene,
@@ -455,6 +469,7 @@ fn show_progress(
     rings: Query<&MaterialNode<ArcMaterial>, With<LoadingRing>>,
     mut arcs: ResMut<Assets<ArcMaterial>>,
     mut texts: Query<&mut Text, With<LoadingText>>,
+    hold: Res<Hold>,
 ) {
     let made = pipelines.made.load(Ordering::Relaxed) as f32;
     let waiting = pipelines.waiting.load(Ordering::Relaxed) as f32;
@@ -472,7 +487,10 @@ fn show_progress(
         }
     }
     for mut text in &mut texts {
-        let label = format!("{}  {:.0}%", tr("LOADING"), progress.shown * 100.0);
+        let label = match &*hold {
+            Hold::Saying(what) => what.clone(),
+            _ => format!("{}  {:.0}%", tr("LOADING"), progress.shown * 100.0),
+        };
         if text.0 != label {
             text.0 = label;
         }

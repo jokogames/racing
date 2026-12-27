@@ -147,6 +147,9 @@ pub struct LookPreference {
     /// The drift marks' color, since v1.0.0-rc.24: a look saved before has black rubber.
     #[serde(default)]
     pub mark_color: u8,
+    /// The turbo's color, since v1.0.0-rc.82: a look saved before keeps its skin's own.
+    #[serde(default)]
+    pub turbo_color: u8,
 }
 
 impl LookPreference {
@@ -160,6 +163,7 @@ impl LookPreference {
             horn: self.horn,
             turbo: self.turbo,
             mark_color: self.mark_color,
+            turbo_color: self.turbo_color,
         }
         .checked()
     }
@@ -174,6 +178,7 @@ impl LookPreference {
             horn: look.horn,
             turbo: look.turbo,
             mark_color: look.mark_color,
+            turbo_color: look.turbo_color,
         }
     }
 }

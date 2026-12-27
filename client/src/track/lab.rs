@@ -17,8 +17,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use racing_sim::track::{Track, TrackPoint};
 
 use super::{
-    MARKING, MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_segment, girders,
-    markings, on_road, road, start_line, straight, underside,
+    MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_segment, girders, markings,
+    on_road, road, start_line, straight, underside,
 };
 use crate::ambience::{AIR, AIR_DENSITY};
 use crate::dice::Dice;
@@ -26,7 +26,9 @@ use crate::geometry::{Frame, Geometry};
 use crate::polish::{HallLamps, Polish, PolishUniform, Polished};
 use crate::world;
 
-const ROAD: Color = Color::srgb(0.46, 0.5, 0.58);
+const ROAD: Color = Color::srgb(0.25, 0.275, 0.33);
+/// What is only measured by, on the road: seen, and no brighter than it has to be.
+const FAINT: Color = Color::srgb(0.46, 0.5, 0.56);
 const FLOOR: Color = Color::srgb(0.4, 0.44, 0.5);
 const PANEL: Color = Color::srgb(0.72, 0.77, 0.83);
 const CEILING: Color = Color::srgb(0.34, 0.38, 0.44);
@@ -153,37 +155,37 @@ pub(super) fn spawn(
 }
 
 /// How a surface of the hall is polished: how rough it is, how strongly it mirrors the lamps, and
-/// how much its slabs differ from one another.
+/// how much it is worn in places.
 struct Finish {
     rough: f32,
     mirror: f32,
-    slabs: f32,
+    worn: f32,
 }
 
 const ROAD_POLISH: Finish = Finish {
-    rough: 0.24,
+    rough: 0.3,
     mirror: 1.0,
-    slabs: 0.22,
+    worn: 0.16,
 };
 const FLOOR_POLISH: Finish = Finish {
     rough: 0.5,
     mirror: 0.8,
-    slabs: 0.2,
+    worn: 0.2,
 };
 const BLOCK_POLISH: Finish = Finish {
     rough: 0.55,
     mirror: 0.8,
-    slabs: 0.0,
+    worn: 0.0,
 };
 const PANEL_POLISH: Finish = Finish {
     rough: 0.6,
     mirror: 0.6,
-    slabs: 0.0,
+    worn: 0.0,
 };
 const PLAIN_POLISH: Finish = Finish {
     rough: 0.45,
     mirror: 0.9,
-    slabs: 0.0,
+    worn: 0.0,
 };
 
 /// A surface of the hall, under `texture` if it has one.
@@ -199,7 +201,7 @@ fn surface(texture: Option<Handle<Image>>, finish: &Finish, lamps: HallLamps) ->
         extension: Polish {
             uniform: PolishUniform {
                 lamps: lamps.0,
-                surface: Vec4::new(finish.mirror, 0.0, finish.slabs, 1.0),
+                surface: Vec4::new(finish.mirror, 0.0, finish.worn, 1.0),
                 air: Vec4::new(air.red, air.green, air.blue, AIR_DENSITY),
             },
         },
@@ -255,6 +257,7 @@ fn build(track: &Track) -> Hall {
     markings::gap_lips(&mut hall.plain, &mut hall.neon, &mut hall.glow, track);
     markings::checkpoints(&mut hall.neon, &mut hall.glow, track);
     girders::girders(&mut hall.plain, &mut hall.neon, track);
+    lanes(&mut hall.plain, track);
     measures(&mut hall.plain, track);
     gantries(&mut hall, track);
     plates(&mut hall, track);
@@ -640,6 +643,46 @@ fn blocks(gridded: &mut Geometry, track: &Track, room: &Room) {
     }
 }
 
+/// Lanes painted along the road, dashes 12 m long that follow its bends: they run toward where the
+/// road goes, so the speed is read in them and nothing crosses them.
+fn lanes(plain: &mut Geometry, track: &Track) {
+    const LANES: usize = 6;
+    const EVERY: f32 = 36.0;
+    const DASH: f32 = 12.0;
+    const PIECES: usize = 3;
+    let dashes = (track.length() / EVERY) as usize;
+    for dash in 0..dashes {
+        let from = track.length() * dash as f32 / dashes as f32;
+        if track.in_gap(from) || track.in_gap(from + DASH) {
+            continue;
+        }
+        for lane in 1..LANES {
+            for piece in 0..PIECES {
+                let at = |piece: usize| track.point_at(from + DASH * piece as f32 / PIECES as f32);
+                let (a, b) = (at(piece), at(piece + 1));
+                let line = |point: &TrackPoint, out: f32| {
+                    let share = 2.0 * lane as f32 / LANES as f32 - 1.0;
+                    on_road(
+                        track,
+                        *point,
+                        share * point.half_width + out,
+                        MARKING_HEIGHT,
+                    )
+                };
+                plain.quad_facing_up(
+                    [
+                        line(&a, 0.12),
+                        line(&a, -0.12),
+                        line(&b, -0.12),
+                        line(&b, 0.12),
+                    ],
+                    FAINT,
+                );
+            }
+        }
+    }
+}
+
 /// The distances painted on the road: a tick at both edges every 10 m, a line across it every 50,
 /// and either side of the middle, every 100, the number of meters since the line.
 fn measures(plain: &mut Geometry, track: &Track) {
@@ -671,13 +714,13 @@ fn measures(plain: &mut Geometry, track: &Track) {
             write(
                 plain,
                 &format!("{}", hundred * 100),
-                Vec2::new(9.0, 16.0),
+                Vec2::new(5.0, 9.0),
                 |p| {
                     let point = track.point_at(distance + 2.0 + p.y);
                     on_road(track, point, middle - p.x, MARKING_HEIGHT)
                 },
                 Vec3::Y,
-                MARKING,
+                FAINT,
             );
         }
     }
@@ -698,7 +741,7 @@ fn stripe(plain: &mut Geometry, track: &Track, distance: f32, across: (f32, f32)
         plain.quad_facing_up(
             [(a, left), (a, right), (b, right), (b, left)]
                 .map(|(point, lateral)| on_road(track, point, lateral, MARKING_HEIGHT)),
-            MARKING,
+            FAINT,
         );
     }
 }
@@ -1035,28 +1078,27 @@ fn grid_texture() -> Image {
     })
 }
 
-/// The road's, dark and polished: thin pale lines every 4 m, fainter ones every meter, a small
-/// cross where the slabs of 8 m meet, and the grain of the stone.
+/// The road's: dark asphalt, its grain fine and even. No joints and no grid (since v1.0.0-rc.82, the
+/// user's word "La texture au sol rend un peu moche avec cet angle de vue"): seen from just over the
+/// road, squares a few meters wide ran together into a web of crooked lines. The tile repeats every
+/// 8 m, so nothing in it is large enough to be recognized from one to the next.
 fn road_texture() -> Image {
+    const SIDE: usize = 512;
     let mut dice = Dice::new(0x5AB);
-    let grain: Vec<f32> = (0..4096).map(|_| dice.range(-0.022, 0.022)).collect();
-    picture(512, |u, v| {
-        let (x, y) = (u * TILE, v * TILE);
-        let off = |t: f32, step: f32| {
-            let t = t.rem_euclid(step);
-            t.min(step - t)
-        };
-        let (cx, cy) = (off(x, 8.0), off(y, 8.0));
-        let speck = grain[((u * 512.0) as usize * 131 + (v * 512.0) as usize * 1777) % 4096];
-        if cx.max(cy) < 0.5 && cx.min(cy) < 0.045 {
-            1.0
-        } else if off(x, 4.0).min(off(y, 4.0)) < 0.025 {
-            0.7
-        } else if off(x, 1.0).min(off(y, 1.0)) < 0.012 {
-            0.5
-        } else {
-            0.4 + speck
+    let grain: Vec<f32> = (0..SIDE * SIDE).map(|_| dice.range(-1.0, 1.0)).collect();
+    // Averaged over a few pixels, around the edges of the tile too, the stones have a size.
+    let stones = |x: usize, y: usize, reach: usize| {
+        let mut sum = 0.0;
+        for dy in 0..reach {
+            for dx in 0..reach {
+                sum += grain[(y + dy) % SIDE * SIDE + (x + dx) % SIDE];
+            }
         }
+        sum / reach as f32
+    };
+    picture(SIDE, |u, v| {
+        let (x, y) = ((u * SIDE as f32) as usize, (v * SIDE as f32) as usize);
+        0.62 + 0.05 * stones(x, y, 1) + 0.055 * stones(x, y, 3) + 0.03 * stones(x, y, 7)
     })
 }
 

@@ -291,6 +291,7 @@ pub fn spawn_car(
         .fold(0.0_f32, f32::min);
     commands.entity(body).insert(crate::turbo_fx::TurboSkinned {
         turbo: look.turbo,
+        color: look.turbo_color,
         car,
         rear,
     });

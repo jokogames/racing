@@ -261,6 +261,20 @@ pub const DRIFT_TAP: f32 = 0.2;
 /// any further: its jolt fades to nothing on the way there.
 const DRIFT_TAP_ROOM: f32 = 45.0;
 
+/// Down to this share of top speed, a car turning at full lock breaks away into a slide by itself;
+/// slower, the further below the less its nose unscrews, and it grips.
+const BREAKAWAY_SPEED: f32 = 0.6;
+
+/// How much of the way to `drift_entry_angle` the nose must have unscrewed for a car steered hard to
+/// break away.
+const BREAKAWAY_SWING: f32 = 0.5;
+
+/// The curvature a gripping car turns on at full lock at `speed`, on a radius that widens with it.
+fn grip_curvature(speed: f32, tuning: &CarTuning) -> f32 {
+    let share = (speed / tuning.top_speed).min(1.0);
+    1.0 / (tuning.turn_radius_slow + (tuning.turn_radius_fast - tuning.turn_radius_slow) * share)
+}
+
 /// Slowest speed a drift starts at or keeps going at, in m/s.
 const DRIFT_MIN_SPEED: f32 = 12.0;
 
@@ -1825,7 +1839,7 @@ impl Car {
             let side = if kicked {
                 // Steering right is a drift to the right, side 1.
                 input.steer().signum() as i8
-            } else if self.unscrewed_past(
+            } else if self.breaks_away(
                 tuning.drift_entry_angle.to_radians() / self.load(tuning),
                 tuning,
             ) {
@@ -1858,12 +1872,27 @@ impl Car {
         }
     }
 
-    /// Whether the gripping car's nose has unscrewed past `angle` into a turn hard enough to keep
-    /// it there: the body is past it and still asked beyond it, on the same side. A body left
-    /// across by a wall or by a drift just ended is neither.
-    fn unscrewed_past(&self, angle: f32, tuning: &CarTuning) -> bool {
-        let target = self.body_target(tuning);
-        self.body.abs() >= angle && target.abs() >= angle && self.body * target > 0.0
+    /// Whether the gripping car breaks away into a slide by steering alone: the stick asks for a
+    /// turn hard enough to unscrew the nose past `angle`, and the nose is on its way there, on the
+    /// same side. A body left across by a wall or by a drift just ended is neither.
+    ///
+    /// Asked of the steering rather than of the rotation it leads to (since v1.0.0-rc.82): the car's
+    /// weight takes a third of a second to gather that, and the slide waited for all of it.
+    fn breaks_away(&self, angle: f32, tuning: &CarTuning) -> bool {
+        let speed = self.velocity.length();
+        let turning = -self.steering * speed * speed * grip_curvature(speed, tuning);
+        let asked = tuning.grip_swing_angle.to_radians() * turning
+            / (self.full_lock(tuning) * self.load(tuning));
+        asked.abs() >= angle && self.body * asked.signum() >= angle * BREAKAWAY_SWING
+    }
+
+    /// The sideways acceleration of a gripping car at full lock, in m/s², at the speed it goes: at
+    /// top speed when faster, and no less than at `BREAKAWAY_SPEED` of it. Until v1.0.0-rc.82 it was
+    /// top speed's whatever the speed, so a car at nine tenths of it no longer broke away.
+    fn full_lock(&self, tuning: &CarTuning) -> f32 {
+        let slowest = tuning.top_speed * BREAKAWAY_SPEED;
+        let speed = self.velocity.length().clamp(slowest, tuning.top_speed);
+        speed * speed * grip_curvature(speed, tuning)
     }
 
     /// Starts a drift toward `side`. The heading becomes the travel, and the body takes over
@@ -1914,9 +1943,9 @@ impl Car {
     fn body_target(&self, tuning: &CarTuning) -> f32 {
         if !self.is_drifting() {
             // Gripping, the nose unscrews into the turn as far as the car is turning hard: by
-            // the share its sideways acceleration is of full lock's at top speed.
-            let full = tuning.top_speed * tuning.top_speed / tuning.turn_radius_fast;
-            let share = (self.yaw_rate * self.velocity.length() / full).clamp(-1.5, 1.5);
+            // the share its sideways acceleration is of full lock's.
+            let speed = self.velocity.length();
+            let share = (self.yaw_rate * speed / self.full_lock(tuning)).clamp(-1.5, 1.5);
             // Held into the road, it unscrews less the faster it goes.
             return tuning.grip_swing_angle.to_radians() * share / self.load(tuning);
         }
@@ -1968,10 +1997,7 @@ impl Car {
         }
         let steering_speed = self.forward_speed().max(tuning.min_steering_speed);
         // The curvature at full lock of a car that grips, on a radius that widens with speed.
-        let speed_share = (steering_speed / tuning.top_speed).min(1.0);
-        let gripping = 1.0
-            / (tuning.turn_radius_slow
-                + (tuning.turn_radius_fast - tuning.turn_radius_slow) * speed_share);
+        let gripping = grip_curvature(steering_speed, tuning);
         let curvature = if self.is_drifting() {
             // The steering sets the curve the car travels on, and it is signed: centered runs
             // straight, fully to one side turns on `drift_radius_tight`, whichever side the drift
@@ -4637,6 +4663,35 @@ mod tests {
         CarInput::new(true, 1.0).with_drift(pressed)
     }
 
+    /// Steered hard, the shipped car breaks away into a slide without the button, soon and at any
+    /// speed worth sliding at (since v1.0.0-rc.82); three quarters lock, and a thumb on a phone's
+    /// button, still grip.
+    #[test]
+    fn the_shipped_car_breaks_away_when_steered_hard() {
+        let tuning: CarTuning = ron::from_str(include_str!("../../server/data/car.ron")).unwrap();
+        let track = Track::build(&open_track()).unwrap();
+        let slides_after = |share: f32, stick: f32| {
+            let mut car = Car::new(Vec2::ZERO, 0.0);
+            car.velocity = car.forward() * tuning.top_speed * share;
+            (1..=ticks(1.0)).find(|_| {
+                car.step(CarInput::new(true, stick), &tuning, &track);
+                car.is_drifting()
+            })
+        };
+        for share in [0.65, 0.8, 0.9, 1.0] {
+            for stick in [0.9, 1.0] {
+                let after = slides_after(share, stick);
+                assert!(
+                    after.is_some_and(|tick| tick <= ticks(0.25)),
+                    "{stick} at {share} of top speed: {after:?} ticks"
+                );
+            }
+            for stick in [0.5, 0.75, 0.82] {
+                assert_eq!(slides_after(share, stick), None, "{stick} at {share}");
+            }
+        }
+    }
+
     #[test]
     fn the_shipped_drift_keeps_its_measured_feel() {
         let tuning: CarTuning = ron::from_str(include_str!("../../server/data/car.ron")).unwrap();
@@ -4743,7 +4798,8 @@ mod tests {
         // `steering_rate` 20, docs/simulation.md#the-phone-calibrated), so a drift broken into
         // has turned 33.6 degrees by half a second rather than 31.2.
         // At the speed of v1.0.0-rc.55, 40.6 degrees by half a second, the body slower to swing.
-        for (seconds, body, path) in [(0.5, 20.3, 31.9), (0.75, 28.0, 44.4)] {
+        // Since v1.0.0-rc.82 it breaks away in 0.18 s rather than 0.30, so less of the path is gripped.
+        for (seconds, body, path) in [(0.5, 25.3, 22.7), (0.75, 28.0, 35.3)] {
             let (b, p) = drift(0, seconds);
             near(&format!("broken into, body at {seconds} s"), b, body, 2.0);
             near(&format!("broken into, path at {seconds} s"), p, path, 2.0);

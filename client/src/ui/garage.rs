@@ -32,7 +32,7 @@ use bevy::ui_widgets::{Activate, Button};
 use racing_protocol::rewards::{self, Reward};
 use racing_protocol::{
     CAR_HORNS, CAR_MARK_COLORS, CAR_MARK_GLOWS, CAR_MARK_STYLES, CAR_MODELS, CAR_NEONS, CAR_PAINTS,
-    CAR_TURBOS, CarLook,
+    CAR_TURBO_COLORS, CAR_TURBOS, CarLook,
 };
 
 use super::navigation::{MenuInput, PointerLeads};
@@ -99,6 +99,7 @@ impl Plugin for GaragePlugin {
                     show_level,
                     show_preview,
                     drag_preview,
+                    keep_burning,
                     view_preview,
                     turn_preview,
                     leave,
@@ -142,7 +143,7 @@ impl Tab {
                 ("GLOW", Part::MarkGlow),
                 ("COLOR", Part::MarkColor),
             ],
-            Tab::Turbo => &[("TURBO", Part::Turbo)],
+            Tab::Turbo => &[("TURBO", Part::Turbo), ("COLOR", Part::TurboColor)],
             Tab::Horn => &[("HORN", Part::Horn)],
         }
     }
@@ -169,6 +170,8 @@ enum Part {
     Horn,
     /// The turbo skin (since v0.1.10).
     Turbo,
+    /// The color it burns in (since v1.0.0-rc.82).
+    TurboColor,
 }
 
 impl Part {
@@ -183,12 +186,16 @@ impl Part {
             Part::MarkColor => CAR_MARK_COLORS,
             Part::Horn => CAR_HORNS,
             Part::Turbo => CAR_TURBOS,
+            Part::TurboColor => CAR_TURBO_COLORS,
         }
     }
 
     /// Whether its tiles are color swatches rather than names.
     fn is_palette(self) -> bool {
-        matches!(self, Part::Paint | Part::Neon | Part::MarkColor)
+        matches!(
+            self,
+            Part::Paint | Part::Neon | Part::MarkColor | Part::TurboColor
+        )
     }
 
     /// The reward `value` is, if the part holds things to win.
@@ -212,6 +219,7 @@ impl Part {
             Part::MarkColor => look.mark_color,
             Part::Horn => look.horn,
             Part::Turbo => look.turbo,
+            Part::TurboColor => look.turbo_color,
         }
     }
 
@@ -225,6 +233,7 @@ impl Part {
             Part::MarkColor => &mut look.mark_color,
             Part::Horn => &mut look.horn,
             Part::Turbo => &mut look.turbo,
+            Part::TurboColor => &mut look.turbo_color,
         };
         *slot = value;
     }
@@ -241,6 +250,7 @@ impl Part {
             Part::MarkColor => skid_marks::mark_color(value).0,
             Part::Horn => HORNS[index],
             Part::Turbo => crate::turbo_fx::TURBOS[index].name,
+            Part::TurboColor => crate::turbo_fx::color_name(value),
         }
     }
 
@@ -259,6 +269,9 @@ impl Part {
             Part::Paint => PAINTS[index].1,
             Part::Neon => seen(NEONS[index].1),
             Part::MarkColor => seen(skid_marks::mark_color(value).1),
+            // The skin's own color is drawn as a sweep of several (see `fill_tab`).
+            Part::TurboColor if value > 0 => seen(NEONS[index - 1].1),
+            Part::TurboColor => Color::srgb(0.95, 0.16, 0.75),
             _ => Color::NONE,
         }
     }
@@ -703,6 +716,16 @@ fn fill_tab(
                     })
                     .id()
             };
+            if *part == Part::TurboColor && value == 0 {
+                // The skin's own color: a sweep of several rather than one.
+                commands
+                    .entity(entity)
+                    .insert(BackgroundGradient::from(LinearGradient::to_right(vec![
+                        ColorStop::auto(Color::srgb(1.0, 0.42, 0.08)),
+                        ColorStop::auto(Color::srgb(0.95, 0.16, 0.75)),
+                        ColorStop::auto(Color::srgb(0.1, 0.75, 1.0)),
+                    ])));
+            }
             commands.entity(grid).add_child(entity);
             if to_focus.is_none() && part.get(&chosen.0) == value {
                 to_focus = Some(entity);
@@ -787,8 +810,20 @@ fn pick(
                 sounds.play(commands, horn, 0.7 * crate::sound::HORN_LEVEL);
             }
         }
-        Part::Turbo => turbo.until = time.elapsed_secs() + 2.2,
+        Part::Turbo | Part::TurboColor => turbo.until = time.elapsed_secs() + 2.2,
         _ => {}
+    }
+}
+
+/// While the TURBO tab is open the car fires its turbo without end, so a skin and a color are seen as
+/// they are gone through (since v1.0.0-rc.82; for two seconds after a pick before).
+fn keep_burning(
+    tab: Res<OpenTab>,
+    time: Res<Time>,
+    mut turbo: ResMut<crate::turbo_fx::TurboPreview>,
+) {
+    if tab.0 == Tab::Turbo {
+        turbo.until = turbo.until.max(time.elapsed_secs() + 0.5);
     }
 }
 
@@ -1330,7 +1365,7 @@ mod tests {
             .iter()
             .flat_map(|tab| tab.sections().iter().map(|(_, part)| *part))
             .collect();
-        assert_eq!(parts.len(), 8);
+        assert_eq!(parts.len(), 9);
     }
 
     /// Leaving keeps what is won, and puts back what is not to what it was.
@@ -1339,12 +1374,14 @@ mod tests {
         let before = CarLook {
             model: 1,
             mark_color: 2,
+            turbo_color: 5,
             ..CarLook::default()
         };
         let chosen = CarLook {
             model: 5,
             paint: 7,
             mark_color: 12,
+            turbo_color: 5,
             ..CarLook::default()
         };
         let look = kept(chosen, before, 0);

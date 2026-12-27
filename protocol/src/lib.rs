@@ -20,7 +20,7 @@ pub mod ranked;
 pub mod rewards;
 
 /// Bump on every incompatible protocol change.
-pub const PROTOCOL_VERSION: u32 = 60;
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// Local server port. In production, the reverse proxy terminates TLS and forwards here.
 pub const DEFAULT_PORT: u16 = 8080;
@@ -270,6 +270,9 @@ pub const CAR_TURBOS: u8 = 6;
 /// Drift marks' colors: black rubber and the twelve neons (since v1.0.0-rc.24, protocol 49), the
 /// first seven free and the other six won (see [`rewards`]).
 pub const CAR_MARK_COLORS: u8 = 13;
+/// Turbo colors: the skin's own and the twelve neons (since v1.0.0-rc.82, protocol 61, the user's word
+/// "Il faut des couleurs de turbo"), all of them free.
+pub const CAR_TURBO_COLORS: u8 = 13;
 
 /// How a player's car looks and sounds: which car, its paint and neon, its drift marks' style,
 /// glow and color, its turbo and its horn, each an index into the client's lists. Purely what is
@@ -290,13 +293,15 @@ pub struct CarLook {
     /// The color of the marks its rear wheels leave on the road while it drifts, which stay all
     /// race (since v1.0.0-rc.24, protocol 49).
     pub mark_color: u8,
+    /// The color its turbo burns in (since v1.0.0-rc.82, protocol 61): 0 for the skin's own.
+    pub turbo_color: u8,
 }
 
 impl CarLook {
     /// A look picked at random, for a player who has never been to the garage: a grid of players
     /// who never chose is not a grid of the same car. Only what is free.
     pub fn random() -> Self {
-        let mut bytes = [0; 8];
+        let mut bytes = [0; 9];
         getrandom::fill(&mut bytes).expect("OS random generator unavailable");
         let mut look = Self {
             model: bytes[0],
@@ -307,6 +312,7 @@ impl CarLook {
             horn: bytes[5],
             turbo: bytes[6],
             mark_color: bytes[7],
+            turbo_color: bytes[8],
         }
         .checked();
         look.model %= rewards::FREE;
@@ -328,6 +334,7 @@ impl CarLook {
             horn: self.horn % CAR_HORNS,
             turbo: self.turbo % CAR_TURBOS,
             mark_color: self.mark_color % CAR_MARK_COLORS,
+            turbo_color: self.turbo_color % CAR_TURBO_COLORS,
         }
     }
 }
@@ -687,10 +694,12 @@ mod tests {
             horn: 1,
             turbo: CAR_TURBOS + 2,
             mark_color: CAR_MARK_COLORS + 1,
+            turbo_color: CAR_TURBO_COLORS + 4,
         }
         .checked();
         assert_eq!(look.turbo, 2);
         assert_eq!(look.mark_color, 1);
+        assert_eq!(look.turbo_color, 4);
         assert!(look.model < CAR_MODELS && look.paint < CAR_PAINTS && look.neon < CAR_NEONS);
         assert_eq!(look.model, 1);
         assert_eq!(look.neon, 0);
@@ -722,6 +731,7 @@ mod tests {
                     horn: 1,
                     turbo: 2,
                     mark_color: 3,
+                    turbo_color: 5,
                 },
             };
             assert_eq!(decode::<ClientMessage>(&encode(&hello)).unwrap(), hello);
@@ -853,6 +863,7 @@ mod tests {
                     horn: 1,
                     turbo: 2,
                     mark_color: 3,
+                    turbo_color: 5,
                 },
                 status: PlayerStatus::Finished { time_ms: 61_250 },
                 start: Some(StartGrade::A),

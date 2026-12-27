@@ -97,7 +97,13 @@
     // Since v1.0.0-rc14, 8.5 and 10: the body unscrews 5 degrees at half lock, 7 at three quarters,
     // and only full lock breaks away, at 0.3 s; three quarters lock broke into a drift before,
     // the body thrown 50 degrees across by steering alone.
-    drift_entry_angle: 8.5,
+    // Since v1.0.0-rc.82, 8.4, asked of the steering against full lock at the speed the car goes, down to
+    // six tenths of top speed, the user's word "Ca ne part plus en glissade rapidement sur un virage
+    // stick braqué normal, c'est une erreur": it was measured against full lock at top speed, so below
+    // nine tenths of it (after a drift, a wall, a landing) the car never broke away. From 85 % of the
+    // stick it now does in 0.18 to 0.23 s (0.30 at top speed before); a thumb on the touch buttons asks
+    // for 82 at most and still grips.
+    drift_entry_angle: 8.4,
     grip_swing_angle: 10.0,
     // How far the body swings across the travel with the steering fully into the drift, in
     // degrees, most of it with the first half of the steering. 55 (measured on Rocket Racing) threw

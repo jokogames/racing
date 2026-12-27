@@ -3,6 +3,9 @@
 // must stay in the translation, as it is.
 {
     "LOADING": "CHARGEMENT",
+    "UPDATING TO {version}  {percent}%  ·  ESC TO PLAY NOW": "MISE À JOUR {version}  {percent} %  ·  ÉCHAP POUR JOUER TOUT DE SUITE",
+    "VERSION {version} IS READY": "LA VERSION {version} EST PRÊTE",
+    "RESTART": "REDÉMARRER",
     "QUICK PLAY": "PARTIE RAPIDE",
     "LOBBIES": "SALONS",
     "GARAGE": "GARAGE",
@@ -176,6 +179,7 @@
     "STYLE": "STYLE",
     "GLOW": "LUEUR",
     "COLOR": "COULEUR",
+    "ORIGINAL": "ORIGINALE",
     "Left on the road by every drift, all race long, seen by everyone.": "Laissées sur la route par chaque drift, toute la course, vues par tous.",
     "How a turbo charge burns.": "L'allure d'une charge de turbo.",
     "H, or X on a gamepad, in a race.": "H, ou X à la manette, en course.",

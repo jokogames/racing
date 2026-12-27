@@ -3,7 +3,7 @@
 //! horn, three free and three won through the levels (docs/rewards.md). A skin is drawn only while
 //! the car's turbo fires, on every car, so the others see it too: a long plume of fire from the
 //! back, streaks of light along the car, rings leaving its tail, or a helix of sparks, each in the
-//! skin's own color, and the won ones two of them at once. The look is drawn and never simulated: a
+//! skin's own color or one the player picked (since v1.0.0-rc.82), and the won ones two of them at once. The look is drawn and never simulated: a
 //! turbo pushes the same whatever its skin.
 //!
 //! A car is given its skin by the `TurboSkinned` component `race::spawn_car` puts on its body;
@@ -13,7 +13,7 @@
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use racing_protocol::{CAR_TURBOS, CarId};
+use racing_protocol::{CAR_TURBO_COLORS, CAR_TURBOS, CarId};
 
 use crate::geometry::Geometry;
 use crate::race::RaceView;
@@ -75,6 +75,26 @@ pub const TURBOS: [TurboSkin; CAR_TURBOS as usize] = [
     },
 ];
 
+/// The name of a turbo color.
+pub fn color_name(index: u8) -> &'static str {
+    match index % CAR_TURBO_COLORS {
+        0 => "ORIGINAL",
+        picked => crate::car_model::NEONS[usize::from(picked - 1)].0,
+    }
+}
+
+/// What a skin's `layer`, whose own color is `own`, burns in once `color` is picked: that neon, the
+/// second layer paler and dimmer so the two still read apart.
+fn burning(own: [f32; 3], layer: usize, color: u8) -> [f32; 3] {
+    if color == 0 {
+        return own;
+    }
+    let neon = crate::car_model::NEONS[usize::from(color - 1)].1;
+    // Added over itself and over the first, a bright second layer would burn white.
+    let (paler, bright) = if layer == 0 { (0.0, 1.0) } else { (0.1, 0.6) };
+    [neon.red, neon.green, neon.blue].map(|share| (share + (2.8 - share) * paler) * bright)
+}
+
 /// How many pieces a layer is drawn with.
 fn pieces(kind: Kind) -> usize {
     match kind {
@@ -90,6 +110,7 @@ fn pieces(kind: Kind) -> usize {
 #[derive(Component, Clone, Copy)]
 pub struct TurboSkinned {
     pub turbo: u8,
+    pub color: u8,
     pub car: Option<CarId>,
     pub rear: f32,
 }
@@ -112,9 +133,21 @@ struct TurboPiece {
 /// The meshes of every layer of every skin, in its color, and what they are drawn with.
 #[derive(Resource)]
 pub(crate) struct TurboAssets {
-    /// Per skin, per layer.
-    pub(crate) meshes: Vec<Vec<Handle<Mesh>>>,
+    /// Per skin and color, per layer: see [`TurboAssets::layers`].
+    meshes: Vec<Vec<Handle<Mesh>>>,
     pub(crate) material: Handle<StandardMaterial>,
+}
+
+impl TurboAssets {
+    /// The meshes of `skin`'s layers in `color`.
+    fn layers(&self, skin: usize, color: u8) -> &[Handle<Mesh>] {
+        &self.meshes[skin * usize::from(CAR_TURBO_COLORS) + usize::from(color % CAR_TURBO_COLORS)]
+    }
+
+    /// The layers of every skin in its own color, for the loading screen to draw.
+    pub(crate) fn own_colors(&self) -> impl Iterator<Item = &Vec<Handle<Mesh>>> {
+        self.meshes.iter().step_by(usize::from(CAR_TURBO_COLORS))
+    }
 }
 
 pub struct TurboFxPlugin;
@@ -134,10 +167,14 @@ fn create_assets(
 ) {
     let meshes = TURBOS
         .iter()
-        .map(|skin| {
+        .flat_map(|skin| (0..CAR_TURBO_COLORS).map(move |color| (skin, color)))
+        .map(|(skin, color)| {
             skin.layers
                 .iter()
-                .map(|(kind, color)| meshes.add(geometry(*kind, *color).into_mesh()))
+                .enumerate()
+                .map(|(layer, (kind, own))| {
+                    meshes.add(geometry(*kind, burning(*own, layer, color)).into_mesh())
+                })
                 .collect()
         })
         .collect();
@@ -242,7 +279,7 @@ fn dress_cars(
                             index,
                             rear: skinned.rear,
                         },
-                        Mesh3d(assets.meshes[skin][layer].clone()),
+                        Mesh3d(assets.layers(skin, skinned.color)[layer].clone()),
                         MeshMaterial3d(assets.material.clone()),
                         Transform::default(),
                         Visibility::Hidden,
@@ -347,6 +384,21 @@ mod tests {
         let free = racing_protocol::rewards::FREE as usize;
         assert!(TURBOS[..free].iter().all(|skin| skin.layers.len() == 1));
         assert!(TURBOS[free..].iter().all(|skin| skin.layers.len() == 2));
+    }
+
+    /// Every color has a name of its own, and only the first leaves a skin as it is.
+    #[test]
+    fn a_picked_color_takes_the_place_of_the_skins() {
+        let mut names: Vec<_> = (0..CAR_TURBO_COLORS).map(color_name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), usize::from(CAR_TURBO_COLORS));
+        for skin in &TURBOS {
+            for (layer, (_, own)) in skin.layers.iter().enumerate() {
+                assert_eq!(burning(*own, layer, 0), *own);
+                assert_ne!(burning(*own, layer, 4), *own);
+            }
+        }
     }
 
     /// A turbo burning shows, and goes as its charge runs out.

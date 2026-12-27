@@ -11,9 +11,9 @@
 // - hats (closed sixteenths, open on the off-beats), a clap on two and four;
 // - a white-noise riser and a snare roll building into each drop, and a crash on the drop.
 //
-// 8 bars and the last chord ringing, 15 s, for a trailer of 15 s: the build (2 bars: pads, the
-// acid line closed, the riser and the snare roll), the drop (5 bars: everything, the acid line
-// opening, the arpeggio), and the end (1 bar and a little: A minor ringing out under the title).
+// 11 bars and the last chord ringing, for a trailer of 20 s: the build (2 bars: pads, the acid line
+// closed, the riser and the snare roll), the drop (7 bars: everything, the acid line opening, the
+// arpeggio), and the end (2 bars and a little: A minor ringing out under the title).
 //
 //     rustc -O tools/film/trance.rs -o target/trailer/trance.exe && target/trailer/trance.exe target/trailer/trance.wav
 
@@ -23,11 +23,11 @@ use std::io::{BufWriter, Write};
 
 const RATE: f32 = 44_100.0;
 const BPM: f32 = 140.0;
-const BARS: usize = 8;
+const BARS: usize = 11;
 
 /// Where each section begins, in bars.
 const DROP1: usize = 2;
-const END: usize = 7;
+const END: usize = 9;
 
 struct Rng(u32);
 impl Rng {

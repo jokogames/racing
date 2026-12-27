@@ -214,6 +214,7 @@ mod tests {
             horn: 3,
             turbo: 4,
             mark_color: 9,
+            turbo_color: 5,
         };
         let new = allowed(look, 0);
         assert_eq!(

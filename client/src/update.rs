@@ -1,32 +1,46 @@
 //! Keeping an installed game up to date, natively (docs/installer.md): the Windows installer is
 //! made with Velopack, and so are the updates. Each GitHub release carries the full package and the
-//! feed (`releases.win.json`); a game installed from it looks there once when it starts, downloads a
-//! newer version in the background, and Velopack puts it in place the next time the game starts.
-//! The first screen says so and offers to restart at once.
+//! feed (`releases.win.json`). Since v1.0.0-rc.82 the game updates itself as it starts, the user's
+//! word "faire en sorte que les jeux se mettent à jour au lancement du jeu": the loading screen looks
+//! there, downloads a newer version if there is one, its progress shown, and starts again in it. Any
+//! press of Escape or the gamepad's east button goes on to the game at once; the download then ends
+//! behind it, the first screen offers to restart, and Velopack puts the version in place at the next
+//! start in any case. With no answer within [`PATIENCE`], as without a network, the game starts.
 //!
 //! A game that was not installed (`run.ps1`, a build of the workspace, the zip) has nothing to
 //! update and looks for nothing. The web game is always the deployed one.
 
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use velopack::sources::GithubSource;
+use velopack::sources::{FileSource, GithubSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset};
 
+use crate::i18n::{tr, trf};
 use crate::screen::Screen;
 use crate::ui::safe_area::SafeInset;
 use crate::ui::theme::{self, Fonts};
 use crate::ui::widgets::{ButtonKind, button_of_size, panel};
+use crate::warm_up::Hold;
 
 /// Where the releases are: the repository is public, and its releases are what the Release
 /// workflow publishes (docs/releases.md).
 const REPOSITORY: &str = "https://github.com/jokogames/racing";
 
+/// How long the loading screen waits to hear whether there is a newer version, in seconds.
+const PATIENCE: f32 = 4.0;
+
+/// Whether this run was started by the updater, having just put a version in place: it never does so
+/// again by itself, so a version that would not go in cannot restart the game for ever.
+static JUST_UPDATED: OnceLock<bool> = OnceLock::new();
+
 /// Velopack's own moments, before anything else: when the installer, the updater or the uninstaller
 /// runs the game with its own arguments, it does what they ask and exits; and on a normal start it
 /// puts in place an update downloaded the time before. Must be the first thing `main` does.
 pub fn on_launch() {
+    let _ = JUST_UPDATED.set(std::env::var_os("VELOPACK_RESTART").is_some());
     VelopackApp::build().run();
 }
 
@@ -41,6 +55,7 @@ impl Plugin for UpdatePlugin {
             .spawn(move || look_for_an_update(&looking))
             .expect("starts the update thread");
         app.insert_resource(found)
+            .add_systems(Update, update_first.run_if(in_state(Screen::Loading)))
             .add_systems(OnEnter(Screen::Login), spawn_banner)
             .add_systems(
                 Update,
@@ -49,29 +64,106 @@ impl Plugin for UpdatePlugin {
     }
 }
 
-/// An update downloaded and waiting, once there is one.
+/// How far the look for an update has come, written by its thread.
+#[derive(Clone, Default)]
+enum Look {
+    /// No answer yet.
+    #[default]
+    Asking,
+    /// Up to date, not an installed game, or it failed: nothing more to wait for.
+    Over,
+    /// The version on its way, and how much of it is here, in hundredths.
+    Downloading(String, i16),
+    /// Downloaded and waiting.
+    Ready(VelopackAsset),
+}
+
 #[derive(Resource, Clone, Default)]
-struct Found(Arc<Mutex<Option<VelopackAsset>>>);
+struct Found(Arc<Mutex<Look>>);
 
 impl Found {
+    fn look(&self) -> Look {
+        self.0.lock().map_or(Look::Over, |look| look.clone())
+    }
+
+    fn set(&self, look: Look) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = look;
+        }
+    }
+
+    /// The update downloaded and waiting, once there is one.
     fn get(&self) -> Option<VelopackAsset> {
-        self.0.lock().ok().and_then(|found| found.clone())
+        match self.look() {
+            Look::Ready(update) => Some(update),
+            _ => None,
+        }
     }
 }
 
+/// Holds the loading screen while a newer version is looked for and downloaded, then starts the game
+/// again in it; a press of Escape or the gamepad's east button lets the game go on instead.
+fn update_first(
+    found: Res<Found>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    time: Res<Time<Real>>,
+    mut hold: ResMut<Hold>,
+    mut skipped: Local<bool>,
+    mut waited: Local<f32>,
+) {
+    *skipped |= keys.just_pressed(KeyCode::Escape)
+        || gamepads
+            .iter()
+            .any(|gamepad| gamepad.just_pressed(GamepadButton::East));
+    *waited += time.delta_secs();
+    let just_updated = JUST_UPDATED.get().copied().unwrap_or(false);
+    let wanted = if *skipped || just_updated {
+        Hold::No
+    } else {
+        match found.look() {
+            Look::Asking if *waited < PATIENCE => Hold::Quiet,
+            Look::Asking | Look::Over => Hold::No,
+            Look::Downloading(version, percent) => Hold::Saying(trf(
+                "UPDATING TO {version}  {percent}%  ·  ESC TO PLAY NOW",
+                &[("version", &version), ("percent", &percent)],
+            )),
+            Look::Ready(update) => {
+                // Tried once: were it to fail, the game goes on and the first screen offers it.
+                *skipped = true;
+                restart_into(&update);
+                Hold::No
+            }
+        }
+    };
+    hold.set_if_neq(wanted);
+}
+
+/// The environment variable holding a folder to update from instead of the releases, to try an update
+/// without publishing one: the packages and their feed, `releases.win.json`.
+const UPDATES_FOLDER: &str = "RACING_UPDATES";
+
 fn manager() -> Result<UpdateManager, String> {
-    UpdateManager::new(GithubSource::new(REPOSITORY, None, true), None, None)
-        .map_err(|error| error.to_string())
+    match std::env::var_os(UPDATES_FOLDER) {
+        Some(folder) => UpdateManager::new(FileSource::new(folder), None, None),
+        None => UpdateManager::new(GithubSource::new(REPOSITORY, None, true), None, None),
+    }
+    .map_err(|error| error.to_string())
 }
 
 /// Once per run, off the main thread: the check and the download are plain blocking requests.
 fn look_for_an_update(found: &Found) {
+    found.set(newer_version(found).map_or(Look::Over, Look::Ready));
+}
+
+/// The newer version there is, downloaded.
+fn newer_version(found: &Found) -> Option<VelopackAsset> {
     // Not installed: the error says so, and there is nothing to do.
     let manager = match manager() {
         Ok(manager) => manager,
         Err(error) => {
             debug!("not looking for updates: {error}");
-            return;
+            return None;
         }
     };
     info!(
@@ -82,23 +174,32 @@ fn look_for_an_update(found: &Found) {
         Ok(UpdateCheck::UpdateAvailable(update)) => update,
         Ok(_) => {
             info!("the game is up to date");
-            return;
+            return None;
         }
         Err(error) => {
             warn!("could not look for an update: {error}");
-            return;
+            return None;
         }
     };
     let version = update.TargetFullRelease.Version.clone();
     info!("downloading version {version}");
-    if let Err(error) = manager.download_updates(&update, None) {
+    found.set(Look::Downloading(version.clone(), 0));
+    let (sender, percents) = channel();
+    let (told, name) = (found.clone(), version.clone());
+    // Ends by itself once the download drops its end of the channel.
+    let telling = std::thread::spawn(move || {
+        for percent in percents {
+            told.set(Look::Downloading(name.clone(), percent));
+        }
+    });
+    let downloaded = manager.download_updates(&update, Some(sender));
+    let _ = telling.join();
+    if let Err(error) = downloaded {
         warn!("could not download version {version}: {error}");
-        return;
+        return None;
     }
-    info!("version {version} is ready, put in place at the next start");
-    if let Ok(mut slot) = found.0.lock() {
-        *slot = Some(update.TargetFullRelease);
-    }
+    info!("version {version} is ready");
+    Some(update.TargetFullRelease)
 }
 
 #[derive(Component)]
@@ -152,9 +253,9 @@ fn spawn_banner(found: Res<Found>, mut commands: Commands, fonts: Res<Fonts>) {
                 ))
                 .with_children(|banner| {
                     banner.spawn((
-                        Text::new(format!(
-                            "VERSION {} IS READY",
-                            update.Version.to_uppercase()
+                        Text::new(trf(
+                            "VERSION {version} IS READY",
+                            &[("version", &update.Version.to_uppercase())],
                         )),
                         fonts.caption(13.0),
                         theme::CAPTION_SPACING,
@@ -164,7 +265,7 @@ fn spawn_banner(found: Res<Found>, mut commands: Commands, fonts: Res<Fonts>) {
                         .spawn(button_of_size(
                             &fonts,
                             ButtonKind::Secondary,
-                            "RESTART",
+                            tr("RESTART"),
                             13.0,
                         ))
                         .observe(restart);
@@ -172,14 +273,17 @@ fn spawn_banner(found: Res<Found>, mut commands: Commands, fonts: Res<Fonts>) {
         });
 }
 
-/// Hands over to Velopack, which closes the game, puts the new version in place and starts it.
 fn restart(_: On<Activate>, found: Res<Found>) {
-    let Some(update) = found.get() else {
-        return;
-    };
+    if let Some(update) = found.get() {
+        restart_into(&update);
+    }
+}
+
+/// Hands over to Velopack, which closes the game, puts the new version in place and starts it.
+fn restart_into(update: &VelopackAsset) {
     match manager().and_then(|manager| {
         manager
-            .apply_updates_and_restart(&update)
+            .apply_updates_and_restart(update)
             .map_err(|error| error.to_string())
     }) {
         Ok(()) => std::process::exit(0),

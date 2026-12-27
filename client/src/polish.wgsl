@@ -15,7 +15,7 @@ struct Polish {
     // the first row and the room between two.
     lamps: vec4<f32>,
     // How strong the mirror is; 1 where the texture coordinates hold each vertex's finish; how much
-    // the slabs of the floor differ from each other; 1 in the hall, 0 in the night.
+    // the floor is worn in places; 1 in the hall, 0 in the night.
     surface: vec4<f32>,
     // The hall's air, and how fast it closes in.
     air: vec4<f32>,
@@ -84,11 +84,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var rough = pbr.material.perceptual_roughness;
     if polish.surface.z > 0.0 {
-        // Slabs of 8 m, no two polished alike; evened out where they are too small to see.
-        let slab = floor(in.world_position.xz / 8.0);
-        let dice = fract(sin(dot(slab, vec2<f32>(12.9898, 78.233))) * 43758.547);
-        let near = 1.0 - smoothstep(60.0, 260.0, distance(view.world_position, in.world_position.xyz));
-        rough += (dice - 0.5) * polish.surface.z * near;
+        // Worn here and polished there, over tens of meters and without an edge anywhere.
+        let at = in.world_position.xz;
+        let worn = sin(at.x * 0.083 + 1.9 * sin(at.y * 0.047)) * sin(at.y * 0.071 + 1.7 * sin(at.x * 0.039));
+        rough += 0.5 * worn * polish.surface.z;
     }
     let color = apply_pbr_lighting(pbr);
 
