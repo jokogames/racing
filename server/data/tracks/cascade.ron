@@ -1,0 +1,49 @@
+// Cascade: along the crest of a dam, then down its valley from one hairpin to the next, a hundred
+// meters lower in twenty seconds, and back up beside the falls.
+//
+// 6.82 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Cascade",
+    theme: Dam,
+    difficulty: Some(Medium),
+    width: 66.0,
+    segments: [
+        Straight(length: 704.149),
+        Turn(angle: -103.429, radius: 228.21, transition: 108.0, banking: 16.0),
+        Turn(angle: -85.678, radius: 194.914, transition: 92.0, banking: 16.0),
+        Turn(angle: 163.326, radius: 169.62, transition: 83.0, banking: 16.0),
+        Turn(angle: -182.603, radius: 169.716, transition: 83.0, banking: 16.0),
+        Turn(angle: 137.031, radius: 174.595, transition: 86.0, banking: 16.0),
+        Turn(angle: -121.159, radius: 190.404, transition: 92.0, banking: 16.0),
+        Turn(angle: 35.706, radius: 206.064, transition: 61.0, banking: 16.0),
+        Turn(angle: -127.51, radius: 195.139, transition: 92.0, banking: 16.0),
+        Turn(angle: 61.197, radius: 204.212, transition: 92.0, banking: 16.0),
+        Turn(angle: -85.305, radius: 200.899, transition: 90.0, banking: 16.0),
+        Turn(angle: 82.871, radius: 230.224, transition: 101.0, banking: 16.0),
+        Turn(angle: -134.447, radius: 235.073, transition: 97.0, banking: 16.0),
+        Straight(length: 524.149),
+    ],
+    elevation: [
+        (at: 704.1, height: 120.0),
+        (at: 1224.1, height: 116.0),
+        (at: 1607.6, height: 98.0),
+        (at: 2174.1, height: 74.0),
+        (at: 2798.0, height: 48.0),
+        (at: 3301.5, height: 26.0),
+        (at: 3796.2, height: 18.0),
+        (at: 3985.6, height: 18.0),
+        (at: 4511.9, height: 34.0),
+        (at: 4822.0, height: 56.0),
+        (at: 5211.1, height: 84.0),
+        (at: 5645.1, height: 104.0),
+        (at: 6293.7, height: 118.0),
+    ],
+    pads: [
+        (at: 352.1, lateral: 0.0, length: 16.0, width: 12.0),
+    ],
+    checkpoints: [
+        1224.1,
+        2798.0,
+        3985.6,
+    ],
+)

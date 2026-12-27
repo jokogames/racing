@@ -491,16 +491,19 @@ impl Registry {
         id
     }
 
-    /// The track a new quick play lobby or ranked match races on, in turn among the game's own:
-    /// the circuits players published are raced in the lobbies they open.
+    /// The track a new quick play lobby or ranked match races on, in turn among the circuits of the
+    /// three pools (since v1.0.0-rc.83; the test hall has no difficulty and is left out): the
+    /// circuits players published are raced in the lobbies they open.
     fn next_track(&self) -> Option<(&String, &Arc<LoadedTrack>)> {
-        let official = || {
-            self.tracks
-                .iter()
-                .filter(|(_, loaded)| loaded.author.is_none())
+        let official = |pooled: bool| {
+            self.tracks.iter().filter(move |(_, loaded)| {
+                loaded.author.is_none() && (!pooled || loaded.description.difficulty.is_some())
+            })
         };
-        let turn = self.next_id as usize % official().count().max(1);
-        official().nth(turn)
+        // A server with nothing but a test circuit still races.
+        let pooled = official(true).next().is_some();
+        let turn = self.next_id as usize % official(pooled).count().max(1);
+        official(pooled).nth(turn)
     }
 
     /// Opens a lobby of one where `player` races `description`, which nobody else sees: one lap,
@@ -514,7 +517,7 @@ impl Registry {
             .map_err(|_| JoinError::InvalidTrack)?;
         let loaded = Arc::new(LoadedTrack {
             description,
-            track,
+            track: Arc::new(track),
             author: None,
         });
         let id = self.next_lobby_id();
@@ -580,7 +583,7 @@ impl Registry {
             key.clone(),
             Arc::new(LoadedTrack {
                 description,
-                track,
+                track: Arc::new(track),
                 author: Some(author),
             }),
         );

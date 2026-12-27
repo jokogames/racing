@@ -1450,6 +1450,7 @@ struct Nameplate(CarId);
 
 /// The nickname floating above every car but the followed one.
 fn update_nameplates(
+    script: Res<crate::settings::Script>,
     mut commands: Commands,
     fonts: Res<Fonts>,
     current: Res<CurrentLobby>,
@@ -1474,7 +1475,7 @@ fn update_nameplates(
     let followed = view.followed.map(|(car, _)| car);
     let mut wanted: HashMap<CarId, (Vec2, String, Kind)> = HashMap::new();
     for snapshot in &view.cars {
-        if Some(snapshot.id) == followed {
+        if Some(snapshot.id) == followed || script.clean {
             continue;
         }
         let height = track

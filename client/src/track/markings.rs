@@ -468,6 +468,7 @@ pub(super) mod tests {
             breaches: Vec::new(),
             plates: Vec::new(),
             theme: Default::default(),
+            difficulty: None,
         })
         .unwrap()
     }
@@ -509,6 +510,7 @@ pub(super) mod tests {
             breaches: Vec::new(),
             plates: Vec::new(),
             theme: Default::default(),
+            difficulty: None,
         };
         description.gaps = vec![Gap {
             at: 60.0,

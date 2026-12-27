@@ -1,0 +1,45 @@
+// Abyss: tubes and domes at the bottom of the sea. A corkscrew winds down over itself into the
+// trench, and the way out weaves between the wrecks.
+//
+// 6.79 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Abyss",
+    theme: Abyss,
+    difficulty: Some(Medium),
+    width: 66.0,
+    segments: [
+        Straight(length: 766.795),
+        Turn(angle: 310.346, radius: 225.729, transition: 101.0, banking: 18.0),
+        Turn(angle: -138.168, radius: 178.25, transition: 90.0, banking: 18.0),
+        Turn(angle: 57.085, radius: 179.47, transition: 85.0, banking: 18.0),
+        Turn(angle: -170.452, radius: 178.644, transition: 88.0, banking: 18.0),
+        Turn(angle: 88.063, radius: 185.415, transition: 88.0, banking: 18.0),
+        Turn(angle: -91.097, radius: 185.474, transition: 88.0, banking: 18.0),
+        Turn(angle: 157.309, radius: 188.529, transition: 92.0, banking: 18.0),
+        Turn(angle: -37.152, radius: 186.953, transition: 58.0, banking: 18.0),
+        Turn(angle: 93.928, radius: 187.952, transition: 92.0, banking: 18.0),
+        Turn(angle: -28.472, radius: 199.95, transition: 47.0, banking: 18.0),
+        Turn(angle: 118.61, radius: 203.826, transition: 101.0, banking: 18.0),
+        Straight(length: 686.795),
+    ],
+    elevation: [
+        (at: 766.8, height: 70.0),
+        (at: 1428.6, height: 52.0),
+        (at: 2090.5, height: 34.0),
+        (at: 2610.3, height: 24.0),
+        (at: 2874.1, height: 16.0),
+        (at: 3493.6, height: 20.0),
+        (at: 3866.6, height: 12.0),
+        (at: 4249.5, height: 24.0),
+        (at: 4859.1, height: 38.0),
+        (at: 5038.3, height: 50.0),
+        (at: 5438.4, height: 58.0),
+        (at: 5584.8, height: 66.0),
+        (at: 6107.7, height: 70.0),
+    ],
+    checkpoints: [
+        766.8,
+        2874.1,
+        4249.5,
+    ],
+)

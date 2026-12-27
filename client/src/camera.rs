@@ -147,8 +147,13 @@ const BESIDE_EDGE: f32 = 1.5;
 /// road's edge. On the wall rather than beyond it, where the buildings of a circuit stand. Without a
 /// track, it stands `TRACK_SIDE_OUT` meters out to the side of the car's way instead.
 const TRACK_SIDE_AHEAD: f32 = 45.0;
+/// Or as far as the car goes in this many seconds, if that is further (since v1.0.0-rc.83: at 800
+/// km/h it was gone by before it was seen).
+const TRACK_SIDE_SECONDS: f32 = 1.3;
 const TRACK_SIDE_OUT: f32 = 6.0;
-const TRACK_SIDE_HEIGHT: f32 = 9.0;
+/// How far from the wall it stands, in meters, on the road.
+const TRACK_SIDE_IN: f32 = 4.0;
+const TRACK_SIDE_HEIGHT: f32 = 5.5;
 
 /// The glow around what is brightest. Only what stands above the threshold glows, and the glow is
 /// added on top of the image rather than taken from what glows, so the dark road, the buildings and
@@ -239,6 +244,20 @@ struct ChaseCamera {
     shot: Option<(usize, f64)>,
     /// Where a shot that stands still was put when it started.
     stand: Option<Vec3>,
+}
+
+/// The shot called `name` on the command line, by its place in [`SHOTS`].
+pub fn shot_named(name: &str) -> Option<usize> {
+    let wanted = match name.to_ascii_lowercase().as_str() {
+        "low" => Shot::Low,
+        "beside" => Shot::Beside { left: true },
+        "beside-right" => Shot::Beside { left: false },
+        "ahead" => Shot::Ahead,
+        "crane" => Shot::Crane,
+        "side" => Shot::TrackSide { left: false },
+        _ => return None,
+    };
+    SHOTS.iter().position(|shot| *shot == wanted)
 }
 
 /// One way of showing a car that drives itself. Most shots are worked out from the car alone; the
@@ -342,6 +361,7 @@ fn follow_car(
     push: Res<FollowedPush>,
     time: Res<Time>,
     held: Res<crate::controls::HeldActions>,
+    spectator: Res<crate::spectator::SpectatorCamera>,
     mut cameras: Query<(&mut Transform, &mut Projection, &mut ChaseCamera)>,
 ) {
     let Some((_, car)) = view.followed else {
@@ -355,7 +375,8 @@ fn follow_car(
             membership.own_status(),
             Some(PlayerStatus::Finished { .. } | PlayerStatus::Retired)
         )
-    });
+    }) || (view.own_car.is_none()
+        && spectator.mode == crate::spectator::CameraMode::Tv);
 
     let track = track.map(|track| Arc::clone(&track.0));
     let ground = Ground {
@@ -379,6 +400,7 @@ fn follow_car(
     let slope = view.followed_gradient;
     let fov = if finished {
         show_finish(
+            spectator.shot,
             &mut transform,
             &mut chase,
             ground,
@@ -644,7 +666,9 @@ fn shaking(amplitude: f32, seconds: f32) -> Vec3 {
 
 /// The camera once the player has finished: a shot that holds for [`SHOT_SECONDS`], then a cut to
 /// the next one.
+#[allow(clippy::too_many_arguments)]
 fn show_finish(
+    only: Option<usize>,
     transform: &mut Transform,
     chase: &mut ChaseCamera,
     ground: Ground,
@@ -666,6 +690,7 @@ fn show_finish(
             (0, now)
         }
     };
+    let index = only.unwrap_or(index);
     chase.shot = Some((index, started));
 
     let shot = SHOTS[index];
@@ -746,9 +771,11 @@ impl Ground<'_> {
 /// wall, or on the road itself.
 fn track_side(track: &Track, car: &Car, left: bool) -> Vec3 {
     let here = track.project_near(car.position, car.road);
-    let ahead = track.point_at(here.distance + TRACK_SIDE_AHEAD);
+    let ahead = track
+        .point_at(here.distance + TRACK_SIDE_AHEAD.max(car.velocity.length() * TRACK_SIDE_SECONDS));
     let side = if left { 1.0 } else { -1.0 };
-    let lateral = side * (ahead.half_width + WALL_THICKNESS / 2.0);
+    // On the road side of the wall: a plate or a pillar outside would hide the car.
+    let lateral = side * (ahead.half_width - TRACK_SIDE_IN);
     world::position(
         ahead.position + ahead.direction.perp() * lateral,
         track.height_beside(&ahead, lateral) + TRACK_SIDE_HEIGHT,
@@ -968,6 +995,7 @@ mod tests {
             breaches: Vec::new(),
             plates: Vec::new(),
             theme: Default::default(),
+            difficulty: None,
         })
         .unwrap()
     }
@@ -1063,16 +1091,16 @@ mod tests {
     }
 
     #[test]
-    fn the_camera_on_a_post_stands_on_the_wall_and_down_the_road() {
+    fn the_camera_on_a_post_stands_at_the_wall_and_down_the_road() {
         let track = oval();
         // In a turn, where dead reckoning would put the post through the outer wall.
         let car = car_on_track(&track, 45.0, 0.0);
         for left in [true, false] {
             let stand = track_side(&track, &car, left);
             let lateral = lateral_of(&track, stand);
-            // On the wall, short of where the buildings of a circuit stand.
-            let wall = lateral.abs() - track.half_width();
-            assert!((0.0..=WALL_THICKNESS).contains(&wall), "{wall} m out");
+            // Inside the wall, where neither a plate nor a pillar hides the car.
+            let wall = track.half_width() - lateral.abs();
+            assert!((0.0..=TRACK_SIDE_IN + 0.5).contains(&wall), "{wall} m in");
             assert_eq!(lateral.signum(), if left { 1.0 } else { -1.0 });
             // High enough to look over a wall, and far enough down the road to be driven past.
             assert!(stand.y > 5.0, "{} m up", stand.y);

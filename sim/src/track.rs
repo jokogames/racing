@@ -111,6 +111,22 @@ pub struct TrackDescription {
     /// What the circuit is made of and where it stands (see [`Theme`]). The simulation ignores it.
     #[serde(default)]
     pub theme: Theme,
+    /// How hard it is to drive, for the player choosing where to race (since v1.0.0-rc.83): none on
+    /// the test hall and on the circuits players publish.
+    #[serde(default)]
+    pub difficulty: Option<Difficulty>,
+}
+
+/// The three pools the game's circuits come in.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, Encode, Decode,
+)]
+pub enum Difficulty {
+    /// Easy to medium.
+    Easy,
+    /// Medium to hard.
+    Medium,
+    Hard,
 }
 
 /// The look of a circuit (since v1.0.0-rc.59): the same road, drawn in another world. Only the
@@ -123,6 +139,32 @@ pub enum Theme {
     /// A gridded road through a bright test hall, which dresses itself from the road alone: the
     /// scenery the file lists is not drawn there.
     Lab,
+    // The worlds of the twelve circuits (since v1.0.0-rc.83), which dress themselves from the road
+    // alone too.
+    /// A container port at dusk, its quays over the water.
+    Harbor,
+    /// A misty forest of giant trees and lanterns.
+    Forest,
+    /// A canyon of layered rock and arches.
+    Canyon,
+    /// A frozen lake among icebergs, under the northern lights.
+    Ice,
+    /// Islands and gardens floating over a sea of clouds.
+    Sky,
+    /// The avenues of a great city after the rain.
+    City,
+    /// A foundry inside a volcano, over the lava.
+    Forge,
+    /// A dam, its lakes and its valley.
+    Dam,
+    /// Domes and tubes at the bottom of the sea.
+    Abyss,
+    /// A station in orbit around a planet.
+    Orbit,
+    /// Rigs at sea in a storm.
+    Storm,
+    /// The top of a mountain, in the snow.
+    Summit,
 }
 
 /// A gap: a stretch where the road is missing, from wall to wall. The walls carry on over it, as

@@ -6,6 +6,9 @@
 //! - **ORBIT**: round the car watched, turning slowly, close and low: the car shown off.
 //! - **TOP**: high over the car watched, looking down on it and the road around it: the race
 //!   played out from above.
+//! - **TV** (since v1.0.0-rc.83): the shots of the finish, cut one after the other: beside the car,
+//!   ahead of it, from a post by the road. `--camera low`, `beside`, `ahead`, `crane` or `side`
+//!   keeps to one of them, for films, and `--watch-player` to the one player among bots.
 //! - **FREE**: flown anywhere: the left stick or W, A, S, D move, the right stick or the arrows
 //!   look, the triggers or Space and Shift climb and sink.
 //!
@@ -17,6 +20,7 @@ use bevy::prelude::*;
 use racing_sim::car::Car;
 
 use crate::camera::{FollowCar, MainCamera};
+use crate::lobby::CurrentLobby;
 use crate::race::{RaceUpdate, RaceView, Spectated};
 use crate::screen::Screen;
 use crate::settings::Script;
@@ -29,17 +33,19 @@ pub enum CameraMode {
     Chase,
     Orbit,
     Top,
+    Tv,
     Free,
 }
 
 impl CameraMode {
-    const ALL: [Self; 4] = [Self::Chase, Self::Orbit, Self::Top, Self::Free];
+    const ALL: [Self; 5] = [Self::Chase, Self::Orbit, Self::Top, Self::Tv, Self::Free];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Chase => "CHASE",
             Self::Orbit => "ORBIT",
             Self::Top => "TOP",
+            Self::Tv => "TV",
             Self::Free => "FREE",
         }
     }
@@ -54,6 +60,8 @@ impl CameraMode {
 #[derive(Resource, Default)]
 pub struct SpectatorCamera {
     pub mode: CameraMode,
+    /// The one shot TV keeps to, among `camera::SHOTS`.
+    pub shot: Option<usize>,
     /// The free camera: where it is, which way it looks round and how far up or down, in radians.
     free: Option<(Vec3, f32, f32)>,
     /// Where the top camera is, easing after the car.
@@ -92,12 +100,16 @@ impl Plugin for SpectatorPlugin {
                             .into_iter()
                             .find(|mode| mode.name().eq_ignore_ascii_case(wanted))
                             .unwrap_or_default();
+                        camera.shot = crate::camera::shot_named(wanted);
+                        if camera.shot.is_some() {
+                            camera.mode = CameraMode::Tv;
+                        }
                     }
                 },
             )
             .add_systems(
                 Update,
-                (switch_camera, place_camera)
+                (watch_the_player, switch_camera, place_camera)
                     .chain()
                     .after(RaceUpdate)
                     .after(FollowCar)
@@ -109,6 +121,27 @@ impl Plugin for SpectatorPlugin {
 /// Whether the player is watching rather than driving.
 fn watching(view: &RaceView) -> bool {
     view.own_car.is_none()
+}
+
+/// `--watch-player`: the car watched is the first a person drives.
+fn watch_the_player(
+    script: Res<Script>,
+    current: Res<CurrentLobby>,
+    mut spectated: ResMut<Spectated>,
+) {
+    if !script.watch_player {
+        return;
+    }
+    let player = current
+        .0
+        .as_ref()
+        .and_then(|membership| membership.state.as_ref())
+        .and_then(|state| state.players.iter().find(|player| !player.bot));
+    if let Some(player) = player
+        && spectated.0 != Some(player.car)
+    {
+        spectated.0 = Some(player.car);
+    }
 }
 
 /// V or triangle goes to the next camera; `--camera-cycle` does it on its own, changing car too.
@@ -137,7 +170,7 @@ fn switch_camera(
             camera.cycled = now;
             camera.mode = match camera.mode {
                 // FREE needs hands: the cycle goes round the others.
-                CameraMode::Top => CameraMode::Chase,
+                CameraMode::Tv => CameraMode::Chase,
                 mode => mode.next(),
             };
             if camera.mode == CameraMode::Chase {
@@ -158,7 +191,7 @@ fn place_camera(
     mut camera: ResMut<SpectatorCamera>,
     mut cameras: Query<&mut Transform, With<MainCamera>>,
 ) {
-    if !watching(&view) || camera.mode == CameraMode::Chase {
+    if !watching(&view) || matches!(camera.mode, CameraMode::Chase | CameraMode::Tv) {
         return;
     }
     let Ok(mut transform) = cameras.single_mut() else {
@@ -169,7 +202,8 @@ fn place_camera(
     let at =
         |car: &Car| world::position(car.position, view.followed_height + car.altitude.max(0.0));
     match camera.mode {
-        CameraMode::Chase => {}
+        // Placed by `camera.rs`.
+        CameraMode::Chase | CameraMode::Tv => {}
         CameraMode::Orbit => {
             let Some(car) = watched else {
                 return;

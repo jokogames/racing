@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use super::Sounds;
 use super::drone::{Drone, DroneSamples};
 use super::tone::SAMPLE_RATE;
+use crate::record::Rolling;
 
 pub struct TapePlugin {
     pub dir: PathBuf,
@@ -22,8 +23,6 @@ pub struct TapePlugin {
 struct Tape {
     dir: PathBuf,
     seconds: f64,
-    /// When the frames began to be taken, by the same clock as `record.rs`.
-    started: Option<f64>,
     samples: Vec<f32>,
     drone: Option<DroneSamples>,
     /// The sample the drone has been mixed in up to.
@@ -36,7 +35,6 @@ impl Plugin for TapePlugin {
         app.insert_resource(Tape {
             dir: self.dir.clone(),
             seconds: f64::from(self.seconds),
-            started: None,
             samples: Vec::new(),
             drone: None,
             drone_at: 0,
@@ -55,10 +53,10 @@ impl Plugin for TapePlugin {
 }
 
 impl Tape {
-    /// The sample the recording is at now, starting the clock on the first call.
-    fn at(&mut self, now: f64) -> usize {
-        let started = *self.started.get_or_insert(now);
-        ((now - started) * f64::from(SAMPLE_RATE)) as usize
+    /// The sample the recording is at now, or `None` before it has begun (see `record.rs`).
+    fn at(rolling: &Rolling, now: f64) -> Option<usize> {
+        let since = rolling.since?;
+        Some(((now - since) * f64::from(SAMPLE_RATE)) as usize)
     }
 
     /// Mixes `samples` in from sample `from`, `volume` times as loud.
@@ -77,10 +75,13 @@ impl Tape {
 fn tape_sounds<S: Asset + Decodable>(
     mut tape: ResMut<Tape>,
     time: Res<Time<Real>>,
+    rolling: Res<Rolling>,
     assets: Res<Assets<S>>,
     started: Query<(&AudioPlayer<S>, &PlaybackSettings), Added<AudioPlayer<S>>>,
 ) {
-    let at = tape.at(time.elapsed_secs_f64());
+    let Some(at) = Tape::at(&rolling, time.elapsed_secs_f64()) else {
+        return;
+    };
     for (player, settings) in &started {
         let Some(sound) = assets.get(&player.0) else {
             continue;
@@ -95,9 +96,16 @@ fn tape_sounds<S: Asset + Decodable>(
 
 /// The drone, without a break, as far as the recording has come; and the track written once the
 /// recording is over.
-fn tape_drone(mut tape: ResMut<Tape>, time: Res<Time<Real>>, sounds: Option<Res<Sounds>>) {
+fn tape_drone(
+    mut tape: ResMut<Tape>,
+    time: Res<Time<Real>>,
+    rolling: Res<Rolling>,
+    sounds: Option<Res<Sounds>>,
+) {
     let now = time.elapsed_secs_f64();
-    let at = tape.at(now);
+    let Some(at) = Tape::at(&rolling, now) else {
+        return;
+    };
     if tape.drone.is_none()
         && let Some(sounds) = &sounds
     {
@@ -112,7 +120,7 @@ fn tape_drone(mut tape: ResMut<Tape>, time: Res<Time<Real>>, sounds: Option<Res<
         }
         tape.drone = Some(drone);
     }
-    let elapsed = now - tape.started.unwrap_or(now);
+    let elapsed = at as f64 / f64::from(SAMPLE_RATE);
     if elapsed > tape.seconds && !tape.written {
         tape.written = true;
         let path = tape.dir.join("sound.wav");

@@ -107,6 +107,13 @@ impl Predictor {
         tick
     }
 
+    /// The car on the newest tick predicted, and that tick: what an input placed now acts on.
+    pub fn newest_car(&self) -> Option<(u32, Car)> {
+        self.ticks
+            .back()
+            .map(|predicted| (predicted.tick, predicted.car))
+    }
+
     /// The newest tick predicted.
     pub fn newest(&self) -> Option<u32> {
         self.ticks.back().map(|predicted| predicted.tick)
@@ -322,9 +329,20 @@ impl Prediction {
         self.predictor.place(input, next)
     }
 
+    /// Places `input` on `tick`, for a pilot that knows its ticks ahead of time (`--hop-bends`).
+    pub fn place_on(&mut self, input: CarInput, tick: u32) -> u32 {
+        self.predictor.place(input, tick)
+    }
+
     /// The player's car as displayed this frame, while it is predicted.
     pub fn car(&self) -> Option<Car> {
         self.displayed
+    }
+
+    /// The car the next input acts on, a tick or two ahead of the one displayed, and its tick: for
+    /// a pilot that presses to the tick (`--hop-bends`).
+    pub fn newest_car(&self) -> Option<(u32, Car)> {
+        self.predictor.newest_car()
     }
 
     /// The player's timeline, while their car is predicted.

@@ -28,7 +28,7 @@ pub const DEFAULT_LAPS: u8 = 2;
 pub const DEFAULT_MIN_PLAYERS: u8 = 2;
 pub const DEFAULT_MAX_PLAYERS: u8 = 8;
 /// The track offered first, when the server has it.
-pub const DEFAULT_TRACK: &str = "bunny";
+pub const DEFAULT_TRACK: &str = "marina";
 
 pub struct PreferencesPlugin {
     pub store: IdentityStore,

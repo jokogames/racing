@@ -289,7 +289,7 @@ fn online(connection: Res<Connection>) -> bool {
 }
 
 fn ping(network: Res<Network>, mut latency: ResMut<Latency>) {
-    let now = Instant::now();
+    let now = crate::slow_clock::now();
     if latency
         .last_ping
         .is_some_and(|last| now.saturating_duration_since(last) < PING_INTERVAL)
@@ -344,12 +344,12 @@ fn displayed(
 ) {
     latency.frame.push(time.delta_secs_f64() * 1000.0);
     if let Some(tick) = view.tick {
-        latency.displayed(tick, prediction.displayed_tick(), Instant::now());
+        latency.displayed(tick, prediction.displayed_tick(), crate::slow_clock::now());
     }
 }
 
 fn log_figures(latency: Res<Latency>, mut last: Local<Option<Instant>>) {
-    let now = Instant::now();
+    let now = crate::slow_clock::now();
     let last = last.get_or_insert(now);
     if now.saturating_duration_since(*last) < LOG_INTERVAL {
         return;

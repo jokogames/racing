@@ -9,6 +9,8 @@
 //! circuits with follows the centerline; every car on a track gets one of its own, so a field of
 //! them spreads out instead of following each other down the middle.
 
+pub mod hopper;
+
 use std::f32::consts::TAU;
 
 use std::collections::VecDeque;
@@ -39,6 +41,9 @@ const FULL_LOCK_ANGLE: f32 = 0.25;
 /// [`DRIFT_START_TURN`] radians.
 const DRIFT_LOOK_AHEAD: f32 = 16.0;
 const DRIFT_START_TURN: f32 = 0.25;
+/// And how far at speed, in seconds (since v1.0.0-rc.83): at 155 m/s, 16 m of any bend a car that
+/// fast can take hardly turn, and the autopilot never drifted.
+const DRIFT_LOOK_AHEAD_SECONDS: f32 = 0.42;
 
 /// A press of the drift button needs the stick turned at least this far toward the turn, or it
 /// starts nothing.
@@ -57,6 +62,8 @@ const DRIFT_BRAKE_TIME: f32 = 0.2;
 /// [`TURBO_LOOK_AHEAD_STEP`] meters.
 const TURBO_LOOK_AHEAD_STEP: f32 = 15.0;
 const TURBO_LOOK_AHEAD_STEPS: usize = 4;
+/// Or as far as the car goes in this many seconds, if that is further (since v1.0.0-rc.83).
+const TURBO_LOOK_AHEAD_SECONDS: f32 = 0.27;
 const TURBO_STRAIGHT: f32 = 0.3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -236,8 +243,9 @@ fn fires_turbo(personality: &Personality, car: &Car, track: &Track) -> bool {
     }
     let here = track.project_near(car.position, car.road).distance;
     let now = track.point_at(here).direction;
+    let step_long = TURBO_LOOK_AHEAD_STEP.max(TURBO_LOOK_AHEAD_SECONDS * car.velocity.length());
     (1..=TURBO_LOOK_AHEAD_STEPS).all(|step| {
-        let ahead = track.point_at(here + step as f32 * TURBO_LOOK_AHEAD_STEP);
+        let ahead = track.point_at(here + step as f32 * step_long);
         now.angle_to(ahead.direction).abs() < TURBO_STRAIGHT * personality.turbo_nerve
     })
 }
@@ -306,9 +314,10 @@ fn gap_within(car: &Car, track: &Track, meters: f32) -> bool {
 /// How much the centerline turns over the next [`DRIFT_LOOK_AHEAD`] meters, in radians, positive
 /// to the left.
 fn turn_ahead(car: &Car, track: &Track) -> f32 {
+    let reach = DRIFT_LOOK_AHEAD.max(DRIFT_LOOK_AHEAD_SECONDS * car.velocity.length());
     let here = track.project_near(car.position, car.road).distance;
     let now = track.point_at(here).direction;
-    let ahead = track.point_at(here + DRIFT_LOOK_AHEAD).direction;
+    let ahead = track.point_at(here + reach).direction;
     now.angle_to(ahead)
 }
 

@@ -58,6 +58,7 @@ fn oval_of_width(
         breaches: Vec::new(),
         plates: Vec::new(),
         theme: Default::default(),
+        difficulty: None,
     }
 }
 

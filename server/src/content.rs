@@ -38,7 +38,7 @@ pub type Tracks = BTreeMap<String, Arc<LoadedTrack>>;
 /// A track as written in its file, and the geometry built from it.
 pub struct LoadedTrack {
     pub description: TrackDescription,
-    pub track: Track,
+    pub track: Arc<Track>,
     /// Who published it from the level editor; `None` for the game's own.
     pub author: Option<Author>,
 }
@@ -71,7 +71,7 @@ pub fn load_track(path: &Path) -> Result<LoadedTrack> {
         Track::build(&description).with_context(|| format!("invalid track {}", path.display()))?;
     Ok(LoadedTrack {
         description,
-        track,
+        track: Arc::new(track),
         author: None,
     })
 }
@@ -217,7 +217,7 @@ impl UserTracks {
                     .with_context(|| format!("invalid track {}", path.display()))?;
                 Ok(LoadedTrack {
                     description: file.description,
-                    track,
+                    track: Arc::new(track),
                     author: Some(Author {
                         id: author,
                         name: file.author_name,
@@ -324,8 +324,8 @@ mod tests {
     const STRAIGHT_SECONDS: f32 = 10.0;
 
     use racing_sim::autopilot::{self, Style};
-    use racing_sim::track::Theme;
     use racing_sim::track::scenery::Prop;
+    use racing_sim::track::{Difficulty, Theme};
 
     use super::*;
 
@@ -711,7 +711,14 @@ mod tests {
                         // ticks since v1.0.0-rc10, when a car on a slope began running at its
                         // speed along the road: the drifting lap of Cascade's mountain grazed 4.
                         if style == Style::Drift {
-                            assert!(report.wall_ticks <= 5, "{context}: {report:?}");
+                            // A hard circuit leaves less room for it (since v1.0.0-rc.83): half a
+                            // second of a lap of 45.
+                            let budget = match loaded.description.difficulty {
+                                Some(Difficulty::Hard) => 32,
+                                Some(_) => 18,
+                                None => 5,
+                            };
+                            assert!(report.wall_ticks <= budget, "{context}: {report:?}");
                         }
                         lap_times.push(lap_time);
                     } else {

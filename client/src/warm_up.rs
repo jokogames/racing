@@ -21,7 +21,7 @@ use bevy::render::render_resource::{CachedPipelineState, PipelineCache, Pipeline
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui_render::ui_material::MaterialNode;
 use racing_protocol::{CAR_MODELS, CarLook};
-use racing_sim::track::{Track, TrackDescription};
+use racing_sim::track::{Theme, Track, TrackDescription};
 
 use crate::i18n::tr;
 use crate::quality::Quality;
@@ -240,9 +240,18 @@ fn advance(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut polished: ResMut<Assets<crate::polish::Polished>>,
     mut images: ResMut<Assets<Image>>,
+    (mut domes, ball, mut airs, cloud, mut glows): (
+        ResMut<Assets<crate::dome::Dome>>,
+        Res<crate::dome::DomeAssets>,
+        ResMut<Assets<crate::motes::Motes>>,
+        Res<crate::motes::MotesMesh>,
+        ResMut<Assets<crate::glow::Glow>>,
+    ),
     mut car_assets: Option<ResMut<CarAssets>>,
-    turbo: Option<Res<crate::turbo_fx::TurboAssets>>,
-    ring: Option<Res<crate::burst::RingMesh>>,
+    (turbo, ring): (
+        Option<Res<crate::turbo_fx::TurboAssets>>,
+        Option<Res<crate::burst::RingMesh>>,
+    ),
     hold: Res<Hold>,
     roots: Query<Entity, With<WarmUpRoot>>,
     loose: Query<Entity, (With<WarmUpScene>, Without<ChildOf>, Without<WarmUpRoot>)>,
@@ -424,6 +433,31 @@ fn advance(
                 MeshMaterial3d(material),
                 place,
             ));
+            // What the twelve worlds are made of: a painted surface, a leaf seen from both sides, a
+            // sky.
+            let samples = crate::worlds::samples(&mut meshes, &mut polished);
+            commands.spawn((
+                WarmUpScene,
+                ChildOf(root),
+                Mesh3d(samples[0].0.clone()),
+                MeshMaterial3d(glows.add(crate::glow::Glow::default())),
+                place,
+            ));
+            for (mesh, material) in samples {
+                commands.spawn((
+                    WarmUpScene,
+                    ChildOf(root),
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    place,
+                ));
+            }
+            if let Some(look) = crate::worlds::look(Theme::Storm) {
+                commands.spawn((WarmUpScene, crate::dome::sky(&look, &ball, &mut domes)));
+                if let Some(air) = &look.motes {
+                    commands.spawn((WarmUpScene, crate::motes::motes(air, &cloud, &mut airs)));
+                }
+            }
             // A drift mark.
             let mark = crate::skid_marks::geometry(
                 &[[

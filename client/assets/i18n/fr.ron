@@ -233,6 +233,9 @@
     "laps": "tours",
     "YOU": "TOI",
     "OPEN TESTING": "TEST OUVERT",
+    "EASY TO MEDIUM": "FACILE À MOYEN",
+    "MEDIUM TO HARD": "MOYEN À DIFFICILE",
+    "HARD": "DIFFICILE",
     "{length} m per lap": "{length} m par tour",
     "{nickname}'s lobby": "Salon de {nickname}",
 }

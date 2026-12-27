@@ -1,0 +1,55 @@
+// Zephyr: islands floating over a sea of clouds, a short hop between one and the next. The road is
+// always a little lower on the other side, then climbs back in one long spiral.
+//
+// 5.97 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Zephyr",
+    theme: Sky,
+    difficulty: Some(Easy),
+    width: 74.0,
+    segments: [
+        Straight(length: 433.481),
+        Turn(angle: -75.303, radius: 229.116, transition: 104.0, banking: 10.0),
+        Straight(length: 114.0),
+        Turn(angle: 45.597, radius: 238.227, transition: 91.0, banking: 10.0),
+        Turn(angle: -105.217, radius: 210.98, transition: 97.0, banking: 10.0),
+        Straight(length: 114.0),
+        Turn(angle: 68.801, radius: 211.351, transition: 97.0, banking: 10.0),
+        Turn(angle: -129.679, radius: 209.281, transition: 97.0, banking: 10.0),
+        Straight(length: 115.087),
+        Turn(angle: 49.69, radius: 221.941, transition: 92.0, banking: 10.0),
+        Turn(angle: -143.224, radius: 213.327, transition: 97.0, banking: 10.0),
+        Turn(angle: 82.928, radius: 215.999, transition: 97.0, banking: 10.0),
+        Turn(angle: -72.792, radius: 215.839, transition: 97.0, banking: 10.0),
+        Turn(angle: 54.643, radius: 262.93, transition: 117.0, banking: 10.0),
+        Turn(angle: -135.444, radius: 231.757, transition: 101.0, banking: 10.0),
+        Straight(length: 393.481),
+    ],
+    elevation: [
+        (at: 433.5, height: 60.0),
+        (at: 838.6, height: 66.0),
+        (at: 952.6, height: 58.0),
+        (at: 1233.2, height: 54.0),
+        (at: 1717.6, height: 58.0),
+        (at: 1831.6, height: 48.0),
+        (at: 2182.4, height: 44.0),
+        (at: 2753.1, height: 50.0),
+        (at: 2868.2, height: 40.0),
+        (at: 3152.7, height: 40.0),
+        (at: 3782.9, height: 52.0),
+        (at: 4192.5, height: 44.0),
+        (at: 4563.8, height: 50.0),
+        (at: 4931.5, height: 58.0),
+        (at: 5580.4, height: 62.0),
+    ],
+    gaps: [
+        (at: 884.6, length: 22.0),
+        (at: 1759.6, length: 30.0),
+        (at: 2797.6, length: 26.0),
+    ],
+    checkpoints: [
+        636.0,
+        1475.4,
+        2467.8,
+    ],
+)

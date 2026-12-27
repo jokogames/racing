@@ -430,16 +430,36 @@ struct Member {
     honked_at: Option<u32>,
     /// A bot's bunny hop run, when the server's bots hop ([HOPPING_BOTS]).
     hop: autopilot::BunnyHopRun,
+    hopper: autopilot::hopper::Hopper,
 }
 
 /// The environment variable that makes every bot race the client's `--bunny-hop` run rather
 /// than the drifting autopilot, for films with many cars hopping (since v1.0.0-rc.72): set to
-/// anything, on the server only.
+/// anything, on the server only. `bends` makes them the pilots that hop round bends too
+/// (`autopilot::hopper`, since v1.0.0-rc.83).
 pub const HOPPING_BOTS: &str = "RACING_HOPPING_BOTS";
 
 fn hopping_bots() -> bool {
     static HOPPING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *HOPPING.get_or_init(|| std::env::var_os(HOPPING_BOTS).is_some())
+}
+
+fn hopping_round_bends() -> bool {
+    static BENDS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BENDS.get_or_init(|| std::env::var_os(HOPPING_BOTS).is_some_and(|how| how == "bends"))
+}
+
+/// The environment variable that slows every race down this many times, for films taken by a
+/// client given the same `--record-slow` (since v1.0.0-rc.83).
+pub const SLOW: &str = "RACING_SLOW";
+
+/// How long a tick lasts: a sixtieth of a second, unless a film is being taken.
+fn tick_duration() -> std::time::Duration {
+    let slow = std::env::var(SLOW)
+        .ok()
+        .and_then(|times| times.parse::<f32>().ok())
+        .unwrap_or(1.0);
+    TICK_DURATION.mul_f32(slow.clamp(1.0, 60.0))
 }
 
 /// An input waiting for the tick it takes effect on.
@@ -513,7 +533,7 @@ impl Lobby {
         state: watch::Sender<Bytes>,
         events: mpsc::UnboundedSender<LobbyEvent>,
     ) {
-        let mut ticks = time::interval(TICK_DURATION);
+        let mut ticks = time::interval(tick_duration());
         // After a stall, catch up on the missed ticks so race time keeps pace with real time.
         ticks.set_missed_tick_behavior(MissedTickBehavior::Burst);
         loop {
@@ -721,6 +741,7 @@ impl Lobby {
             honks: 0,
             honked_at: None,
             hop: autopilot::BunnyHopRun::new(false),
+            hopper: autopilot::hopper::Hopper::default(),
         });
         self.changed = true;
         Ok((car_id, receiver))
@@ -1187,7 +1208,15 @@ impl Lobby {
                         } else if self.tick <= race.start_tick {
                             // On the grid: a fresh run for the race to come.
                             member.hop = autopilot::BunnyHopRun::new(false);
+                            member.hopper = autopilot::hopper::Hopper::default();
                             input
+                        } else if hopping_round_bends() {
+                            let id = member.car_id;
+                            member
+                                .hopper
+                                .input(&member.car, &self.tuning, track, |car| {
+                                    self_driven(id, car, track)
+                                })
                         } else {
                             member.hop.input(&member.car, track, input)
                         };

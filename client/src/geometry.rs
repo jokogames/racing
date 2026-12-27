@@ -426,6 +426,7 @@ impl Geometry {
     /// so only those the camera sees are drawn.
     pub fn split(self, side: f32) -> Vec<Geometry> {
         let mut pieces: BTreeMap<(i32, i32), Geometry> = BTreeMap::new();
+        let finishes = self.vertex_finishes();
         let mut moved: Vec<Option<((i32, i32), u32)>> = vec![None; self.positions.len()];
         for triangle in self.indices.chunks_exact(3) {
             let middle = triangle
@@ -441,6 +442,14 @@ impl Geometry {
                 let to = match moved[at] {
                     Some((there, to)) if there == key => to,
                     _ => {
+                        if piece
+                            .finishes
+                            .last()
+                            .map_or(PLAIN_FINISH, |(_, last)| *last)
+                            != finishes[at]
+                        {
+                            piece.finish(finishes[at][0], finishes[at][1]);
+                        }
                         piece.positions.push(self.positions[at]);
                         piece.normals.push(self.normals[at]);
                         piece.colors.push(self.colors[at]);
@@ -454,19 +463,24 @@ impl Geometry {
         pieces.into_values().collect()
     }
 
-    /// The mesh with each vertex's finish in its texture coordinates, where the polished material
-    /// reads it (see `polish.rs`).
-    pub fn into_finished_mesh(self) -> Mesh {
+    /// The finish of every vertex.
+    fn vertex_finishes(&self) -> Vec<[f32; 2]> {
         let mut finishes = self.finishes.iter().peekable();
         let mut finish = PLAIN_FINISH;
-        let places: Vec<[f32; 2]> = (0..self.positions.len())
+        (0..self.positions.len())
             .map(|index| {
                 while let Some((_, next)) = finishes.next_if(|(from, _)| *from <= index) {
                     finish = *next;
                 }
                 finish
             })
-            .collect();
+            .collect()
+    }
+
+    /// The mesh with each vertex's finish in its texture coordinates, where the polished material
+    /// reads it (see `polish.rs`).
+    pub fn into_finished_mesh(self) -> Mesh {
+        let places = self.vertex_finishes();
         self.into_mesh()
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, places)
     }

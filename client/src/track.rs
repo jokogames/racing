@@ -7,6 +7,7 @@
 //! the girders of a broken bridge (see [`girders`]). Neon parts are unlit, so they stay bright
 //! whatever the light.
 
+pub mod course;
 mod girders;
 pub mod lab;
 mod lamps;
@@ -138,6 +139,13 @@ fn spawn_track(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut polished: ResMut<Assets<crate::polish::Polished>>,
+    mut domes: ResMut<Assets<crate::dome::Dome>>,
+    ball: Res<crate::dome::DomeAssets>,
+    (mut airs, cloud, mut glows): (
+        ResMut<Assets<crate::motes::Motes>>,
+        Res<crate::motes::MotesMesh>,
+        ResMut<Assets<crate::glow::Glow>>,
+    ),
     mut cars: ResMut<crate::race::CarAssets>,
     script: Option<Res<crate::settings::Script>>,
 ) {
@@ -171,6 +179,33 @@ fn spawn_track(
             triangles,
             "test hall built"
         );
+        commands.insert_resource(CurrentTrack(track));
+        commands.insert_resource(Roofs::default());
+        return;
+    }
+    if let Some(look) = crate::worlds::look(theme) {
+        let triangles = crate::worlds::spawn(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut polished,
+            &mut images,
+            &mut domes,
+            &mut glows,
+            &ball,
+            &track,
+            &look,
+            TrackScene,
+        );
+        info!(
+            name = track.name(),
+            length = %format_args!("{:.1} m", track.length()),
+            triangles,
+            "world built"
+        );
+        if let Some(air) = &look.motes {
+            commands.spawn((TrackScene, crate::motes::motes(air, &cloud, &mut airs)));
+        }
         commands.insert_resource(CurrentTrack(track));
         commands.insert_resource(Roofs::default());
         return;

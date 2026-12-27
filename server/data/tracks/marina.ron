@@ -1,0 +1,52 @@
+// Marina: a container port at dusk, the circuit to learn drifting on. Long open bends around the
+// basins, nearly flat, wide enough to be late, and one arched bridge over the harbor mouth.
+//
+// 5.42 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Marina",
+    theme: Harbor,
+    difficulty: Some(Easy),
+    width: 78.0,
+    segments: [
+        Straight(length: 287.348),
+        Turn(angle: 68.819, radius: 253.458, transition: 115.0, banking: 8.0),
+        Turn(angle: -56.416, radius: 238.63, transition: 108.0, banking: 8.0),
+        Turn(angle: 104.174, radius: 217.359, transition: 99.0, banking: 8.0),
+        Straight(length: 96.0),
+        Turn(angle: -62.354, radius: 217.813, transition: 99.0, banking: 8.0),
+        Turn(angle: 95.675, radius: 236.506, transition: 108.0, banking: 8.0),
+        Turn(angle: 85.312, radius: 204.645, transition: 92.0, banking: 8.0),
+        Turn(angle: -47.907, radius: 255.123, transition: 102.0, banking: 8.0),
+        Turn(angle: 60.041, radius: 220.446, transition: 99.0, banking: 8.0),
+        Turn(angle: -63.534, radius: 230.487, transition: 104.0, banking: 8.0),
+        Turn(angle: 104.299, radius: 216.842, transition: 97.0, banking: 8.0),
+        Turn(angle: -41.393, radius: 274.083, transition: 95.0, banking: 8.0),
+        Turn(angle: 113.284, radius: 233.516, transition: 104.0, banking: 8.0),
+        Straight(length: 187.348),
+    ],
+    elevation: [
+        (at: 287.3, height: 6.0),
+        (at: 706.8, height: 6.0),
+        (at: 1049.7, height: 6.0),
+        (at: 1543.9, height: 8.0),
+        (at: 1591.9, height: 26.0),
+        (at: 1639.9, height: 8.0),
+        (at: 1976.0, height: 6.0),
+        (at: 2478.9, height: 6.0),
+        (at: 2875.6, height: 10.0),
+        (at: 3190.9, height: 6.0),
+        (at: 3521.0, height: 12.0),
+        (at: 3880.5, height: 6.0),
+        (at: 4372.3, height: 6.0),
+        (at: 4665.3, height: 12.0),
+        (at: 5231.0, height: 6.0),
+    ],
+    pads: [
+        (at: 143.7, lateral: -18.0, length: 16.0, width: 12.0),
+    ],
+    checkpoints: [
+        706.8,
+        1976.0,
+        3880.5,
+    ],
+)

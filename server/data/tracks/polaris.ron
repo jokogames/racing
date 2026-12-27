@@ -1,0 +1,53 @@
+// Polaris: the widest road of all, over a frozen lake under the northern lights. Room for any
+// line, from the inside of a bend to the boosts lying far out on its other side.
+//
+// 6.00 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Polaris",
+    theme: Ice,
+    difficulty: Some(Easy),
+    width: 104.0,
+    segments: [
+        Straight(length: 370.437),
+        Turn(angle: 46.171, radius: 266.71, transition: 103.0, banking: 5.0),
+        Turn(angle: -59.087, radius: 242.152, transition: 110.0, banking: 5.0),
+        Turn(angle: 126.374, radius: 220.484, transition: 104.0, banking: 5.0),
+        Turn(angle: -82.262, radius: 211.582, transition: 99.0, banking: 5.0),
+        Turn(angle: 157.405, radius: 217.261, transition: 104.0, banking: 5.0),
+        Turn(angle: -39.979, radius: 248.82, transition: 83.0, banking: 5.0),
+        Turn(angle: 96.823, radius: 234.695, transition: 108.0, banking: 5.0),
+        Turn(angle: -88.14, radius: 234.8, transition: 108.0, banking: 5.0),
+        Turn(angle: 119.79, radius: 227.255, transition: 104.0, banking: 5.0),
+        Turn(angle: -72.182, radius: 264.457, transition: 117.0, banking: 5.0),
+        Turn(angle: 155.087, radius: 232.235, transition: 99.0, banking: 5.0),
+        Straight(length: 270.437),
+    ],
+    elevation: [
+        (at: 370.4, height: 5.0),
+        (at: 688.4, height: 5.0),
+        (at: 1048.1, height: 5.0),
+        (at: 1638.4, height: 12.0),
+        (at: 2041.2, height: 5.0),
+        (at: 2742.0, height: 5.0),
+        (at: 2998.7, height: 9.0),
+        (at: 3503.3, height: 5.0),
+        (at: 3972.5, height: 12.0),
+        (at: 4551.6, height: 5.0),
+        (at: 5001.8, height: 5.0),
+        (at: 5729.4, height: 5.0),
+    ],
+    pads: [
+        (at: 529.4, lateral: -36.0, length: 16.0, width: 12.0),
+        (at: 868.2, lateral: 36.0, length: 16.0, width: 12.0),
+        (at: 1343.2, lateral: -38.0, length: 16.0, width: 12.0),
+        (at: 1839.8, lateral: 38.0, length: 16.0, width: 12.0),
+        (at: 2391.6, lateral: -38.0, length: 16.0, width: 12.0),
+        (at: 3251.0, lateral: -36.0, length: 16.0, width: 12.0),
+        (at: 4776.7, lateral: 36.0, length: 16.0, width: 12.0),
+    ],
+    checkpoints: [
+        688.4,
+        2041.2,
+        3972.5,
+    ],
+)

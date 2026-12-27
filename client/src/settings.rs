@@ -38,8 +38,9 @@ pub struct Settings {
     /// With `capture`, wait for a race's results in the lobby, and count the delay from them.
     #[cfg(not(target_arch = "wasm32"))]
     pub capture_results: bool,
-    /// `--record`: the directory frames go to, how many a second, and for how many seconds.
-    pub record: Option<(std::path::PathBuf, f32, f32)>,
+    /// `--record`: the film to take.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub record: Option<crate::record::RecordPlugin>,
     /// The window size asked for, in logical pixels. Always `None` on the web, where the page
     /// decides how big the canvas is.
     pub window_size: Option<(u32, u32)>,
@@ -94,6 +95,8 @@ pub struct Script {
     pub bunny_hop: bool,
     /// With `bunny_hop`, the same moves landed flat on the four wheels, for comparison.
     pub bunny_hop_flat: bool,
+    /// With `bunny_hop`, the pilot that looks for its hops, bends included (`autopilot::hopper`).
+    pub hop_bends: bool,
     /// With an autopilot, drift one way then the other on the button, taking the boost between.
     pub weave: bool,
     /// The right stick held to a side, from -1 to 1, to look at the orbiting camera.
@@ -108,7 +111,10 @@ pub struct Script {
     pub watch: Option<String>,
     /// As a spectator, change camera and car on their own every this many seconds.
     pub camera_cycle: Option<f32>,
-    /// As a spectator, start with this camera: chase, orbit, top or free.
+    /// Watching, keep to the one player among bots.
+    pub watch_player: bool,
+    /// As a spectator, start with this camera: chase, orbit, top, tv or free, or keep to one of
+    /// tv's shots: low, beside, beside-right, ahead, crane or side.
     pub camera: Option<String>,
     /// On the first screen, press QUICK PLAY after this many seconds, as a player would: the whole
     /// way in, from the first screen, for films.
@@ -374,6 +380,10 @@ pub fn read() -> Settings {
         #[arg(long)]
         camera_cycle: Option<f32>,
 
+        /// As a spectator, watch the car a person drives rather than the leader.
+        #[arg(long)]
+        watch_player: bool,
+
         /// On the first screen, press QUICK PLAY after this many seconds, as a player would.
         #[arg(long, conflicts_with = "who")]
         press_quick_play: Option<f32>,
@@ -386,7 +396,8 @@ pub fn read() -> Settings {
         #[arg(long)]
         feedback: bool,
 
-        /// As a spectator, start with this camera: chase, orbit, top or free.
+        /// As a spectator, start with this camera: chase, orbit, top, tv or free, or keep to
+        /// one of tv's shots: low, beside, beside-right, ahead, crane or side.
         #[arg(long)]
         camera: Option<String>,
 
@@ -472,6 +483,22 @@ pub fn read() -> Settings {
         #[arg(long, default_value_t = 60.0, requires = "record")]
         record_seconds: f32,
 
+        /// With --record, take the film this many times slower than it plays, against a server
+        /// whose RACING_SLOW says the same: every image is then drawn, however long it takes.
+        #[arg(long, default_value_t = 1.0, requires = "record")]
+        record_slow: f32,
+
+        /// With --record, keep one frame in this many.
+        #[arg(long, default_value_t = 1, requires = "record")]
+        record_every: u32,
+        /// Writes one film, `film.mp4`, through ffmpeg, instead of an image a frame.
+        #[arg(long, requires = "record")]
+        record_video: bool,
+
+        /// With --record, begin this many seconds into the race rather than at once.
+        #[arg(long, requires = "record", allow_hyphen_values = true)]
+        record_from: Option<f32>,
+
         /// Let the autopilot drive, for unattended checks.
         #[arg(long)]
         autopilot: bool,
@@ -497,6 +524,11 @@ pub fn read() -> Settings {
         /// With --bunny-hop, make the same moves but land flat on the four wheels, for comparison.
         #[arg(long, requires = "bunny_hop")]
         bunny_hop_flat: bool,
+
+        /// With --bunny-hop, hop round bends, over gaps and along plates too, each hop looked for
+        /// during the one before.
+        #[arg(long, requires = "bunny_hop")]
+        hop_bends: bool,
 
         /// With an autopilot, drift one way then the other down the straight, for the gauges.
         #[arg(long)]
@@ -585,6 +617,7 @@ pub fn read() -> Settings {
             dash: args.dash,
             bunny_hop: args.bunny_hop,
             bunny_hop_flat: args.bunny_hop_flat,
+            hop_bends: args.hop_bends,
             weave: args.weave,
             orbit: args.orbit,
             rounds: args.rounds,
@@ -592,6 +625,7 @@ pub fn read() -> Settings {
             rounds_left: 0,
             watch: args.watch,
             camera_cycle: args.camera_cycle,
+            watch_player: args.watch_player,
             camera: args.camera,
             press_quick_play: args.press_quick_play,
             clean: args.clean,
@@ -603,9 +637,15 @@ pub fn read() -> Settings {
         latency: args.latency,
         capture: args.capture.map(|path| (path, capture_delay)),
         capture_results: args.capture_results,
-        record: args
-            .record
-            .map(|dir| (dir, args.record_fps, args.record_seconds)),
+        record: args.record.map(|dir| crate::record::RecordPlugin {
+            dir,
+            fps: args.record_fps,
+            seconds: args.record_seconds,
+            slow: args.record_slow,
+            every: args.record_every,
+            video: args.record_video,
+            from: args.record_from,
+        }),
         window_size: args.window_size,
         safe_area: args.safe_area,
     }
@@ -681,6 +721,7 @@ pub fn read() -> Settings {
             dash: get("dash").and_then(|value| value.parse().ok()),
             bunny_hop: has("bunny_hop"),
             bunny_hop_flat: has("bunny_hop_flat"),
+            hop_bends: has("hop_bends"),
             weave: has("weave"),
             orbit: get("orbit").and_then(|value| value.parse().ok()),
             rounds: 0,
@@ -688,6 +729,7 @@ pub fn read() -> Settings {
             rounds_left: 0,
             watch: get("watch"),
             camera_cycle: get("camera_cycle").and_then(|value| value.parse().ok()),
+            watch_player: has("watch_player"),
             camera: get("camera"),
             press_quick_play: None,
             clean: has("clean"),
@@ -697,7 +739,6 @@ pub fn read() -> Settings {
         lang: get("lang"),
         latency: has("latency"),
         window_size: None,
-        record: None,
         safe_area: get("safe_area").and_then(|value| value.parse().ok()),
     }
 }

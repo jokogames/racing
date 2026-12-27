@@ -20,7 +20,7 @@ pub mod ranked;
 pub mod rewards;
 
 /// Bump on every incompatible protocol change.
-pub const PROTOCOL_VERSION: u32 = 61;
+pub const PROTOCOL_VERSION: u32 = 62;
 
 /// Local server port. In production, the reverse proxy terminates TLS and forwards here.
 pub const DEFAULT_PORT: u16 = 8080;
@@ -822,6 +822,7 @@ mod tests {
                         height: 9.0,
                     }],
                     theme: Default::default(),
+                    difficulty: None,
                 },
                 author: Some("Zoë".into()),
             }],

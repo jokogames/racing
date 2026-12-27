@@ -1,0 +1,62 @@
+// Halo: a station in orbit, its road broken from one ring to the next. The long curves are made to
+// be hopped, faster than any drift, over the holes between two rings and along the plates standing
+// on their outside; the hub in between is for drifting.
+//
+// 8.67 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Halo",
+    theme: Orbit,
+    difficulty: Some(Medium),
+    width: 84.0,
+    segments: [
+        Straight(length: 372.805),
+        Turn(angle: 64.647, radius: 860.799, transition: 150.0, banking: 8.0),
+        Turn(angle: -18.304, radius: 774.831, transition: 118.0, banking: 8.0),
+        Turn(angle: 98.392, radius: 778.684, transition: 150.0, banking: 8.0),
+        Turn(angle: -17.933, radius: 772.066, transition: 115.0, banking: 8.0),
+        Turn(angle: 88.6, radius: 848.478, transition: 150.0, banking: 8.0),
+        Straight(length: 196.889),
+        Turn(angle: 91.141, radius: 202.23, transition: 90.0, banking: 8.0),
+        Turn(angle: -104.263, radius: 197.02, transition: 88.0, banking: 8.0),
+        Turn(angle: 113.294, radius: 197.797, transition: 88.0, banking: 8.0),
+        Turn(angle: -91.68, radius: 202.99, transition: 90.0, banking: 8.0),
+        Turn(angle: 99.399, radius: 204.091, transition: 90.0, banking: 8.0),
+        Turn(angle: -74.39, radius: 213.128, transition: 95.0, banking: 8.0),
+        Turn(angle: 111.097, radius: 214.373, transition: 95.0, banking: 8.0),
+        Straight(length: 232.805),
+    ],
+    elevation: [
+        (at: 372.8, height: 30.0),
+        (at: 1494.0, height: 38.0),
+        (at: 1859.6, height: 30.0),
+        (at: 3346.8, height: 44.0),
+        (at: 3703.4, height: 34.0),
+        (at: 5165.5, height: 42.0),
+        (at: 5362.4, height: 38.0),
+        (at: 5774.1, height: 32.0),
+        (at: 6220.6, height: 24.0),
+        (at: 6699.7, height: 18.0),
+        (at: 7114.5, height: 24.0),
+        (at: 7558.6, height: 30.0),
+        (at: 7930.3, height: 34.0),
+        (at: 8441.0, height: 30.0),
+    ],
+    gaps: [
+        (at: 791.3, length: 60.0),
+        (at: 1678.4, length: 70.0),
+        (at: 2275.7, length: 60.0),
+        (at: 3485.1, length: 80.0),
+        (at: 4180.2, length: 70.0),
+    ],
+    checkpoints: [
+        1494.0,
+        3346.8,
+        5165.5,
+        6220.6,
+        7558.6,
+    ],
+    plates: [
+        (at: 372.8, length: 1121.2, side: Right, height: 12.0),
+        (at: 3703.4, length: 1462.1001, side: Right, height: 12.0),
+    ],
+)

@@ -1,56 +1,95 @@
 //! Recording what the game draws, for films (since v0.1.71): `--record <dir>` saves the window's
-//! image up to `--record-fps` times a second for `--record-seconds`, then quits.
+//! image `--record-fps` times a second for `--record-seconds`, then quits.
 //!
-//! Only what the game itself renders is saved, never the screen around it. Each frame is named by
-//! the milliseconds since the recording began (`frame_00012345.png`), so frames the game was too
-//! busy to take leave a gap in time rather than speeding the film up: the frames are put together
-//! by their times (see docs/film.md). The PNGs are encoded on threads of their own, so the game
-//! keeps its pace while it records.
+//! Only what the game itself renders is saved, never the screen around it. Since v1.0.0-rc.83 the
+//! recording has a time of its own (`slow_clock.rs`): each image is exactly one frame of the film
+//! after the last, none is skipped, and the game waits for the encoders when they fall behind. With
+//! `--record-slow 4` and a server slowed by as much, a film is truly at 60 frames a second on a
+//! machine that draws fifteen. `--record-from` starts it at a moment of the race.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use bevy::time::TimeUpdateStrategy;
+use racing_protocol::LobbyPhase;
+use racing_sim::TICK_RATE;
+
+use crate::lobby::CurrentLobby;
+use crate::race::RaceView;
+use crate::slow_clock;
 
 /// Threads encoding frames.
-const ENCODERS: usize = 4;
-/// Frames waiting to be encoded at most; past it a frame is skipped rather than memory filled.
+const ENCODERS: usize = 2;
+/// Frames waiting to be encoded at most; past it the game waits.
 const QUEUE: usize = 48;
 
+#[derive(Debug)]
 pub struct RecordPlugin {
     pub dir: PathBuf,
     pub fps: f32,
     pub seconds: f32,
+    /// How many times slower than the game's pace the film is taken.
+    pub slow: f32,
+    /// Only one frame in so many is kept: a look all round a lap in a few images.
+    pub every: u32,
+    /// Seconds into the race the film begins at; at once without.
+    pub from: Option<f32>,
+    /// The images go to `film.mp4` in the folder, through ffmpeg, rather than one file each.
+    pub video: bool,
+}
+
+/// Since when the film has been rolling, in seconds of [`Time<Real>`]: what the images and the
+/// sound both count from.
+#[derive(Resource, Default)]
+pub struct Rolling {
+    from: Option<f32>,
+    pub since: Option<f64>,
 }
 
 #[derive(Resource)]
 struct Recording {
-    dir: PathBuf,
-    every: f64,
-    seconds: f64,
-    started: Option<f64>,
-    last: f64,
+    images: u64,
+    taken: u64,
+    every: u64,
+    seen: u64,
     queued: Arc<Mutex<usize>>,
-    frames: mpsc::SyncSender<(PathBuf, Image)>,
+    frames: mpsc::SyncSender<(u64, Image)>,
 }
 
 impl Plugin for RecordPlugin {
     fn build(&self, app: &mut App) {
         std::fs::create_dir_all(&self.dir).expect("the recording's directory can be made");
-        let (frames, receiver) = mpsc::sync_channel::<(PathBuf, Image)>(QUEUE);
+        let (frames, receiver) = mpsc::sync_channel::<(u64, Image)>(QUEUE);
         let receiver = Arc::new(Mutex::new(receiver));
         let queued = Arc::new(Mutex::new(0usize));
-        for _ in 0..ENCODERS {
+        let images = (self.seconds * self.fps / self.every.max(1) as f32).round() as u64;
+        if self.video {
+            let (receiver, queued) = (Arc::clone(&receiver), Arc::clone(&queued));
+            let (path, fps) = (self.dir.join("film.mp4"), self.fps);
+            std::thread::spawn(move || {
+                if let Ok(frames) = receiver.lock()
+                    && let Err(problem) = into_video(&frames, images, &path, fps, &queued)
+                {
+                    error!(%problem, "the film could not be written: is ffmpeg there?");
+                }
+            });
+        }
+        let encoders = if self.video { 0 } else { ENCODERS };
+        for _ in 0..encoders {
+            let dir = self.dir.clone();
             let receiver = Arc::clone(&receiver);
             let queued = Arc::clone(&queued);
             std::thread::spawn(move || {
                 loop {
                     let next = receiver.lock().map(|receiver| receiver.recv());
-                    let Ok(Ok((path, image))) = next else {
+                    let Ok(Ok((number, image))) = next else {
                         return;
                     };
+                    let path = dir.join(format!("frame_{number:06}.png"));
                     match image.try_into_dynamic() {
                         Ok(dynamic) => {
                             if let Err(problem) = save_fast(&dynamic.to_rgb8(), &path) {
@@ -65,16 +104,24 @@ impl Plugin for RecordPlugin {
                 }
             });
         }
-        app.insert_resource(Recording {
-            dir: self.dir.clone(),
-            every: 1.0 / f64::from(self.fps.max(1.0)),
-            seconds: f64::from(self.seconds),
-            started: None,
-            last: f64::NEG_INFINITY,
+        slow_clock::slow_down(f64::from(self.slow));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1.0 / f64::from(self.fps.max(1.0)),
+        )))
+        .insert_resource(Rolling {
+            from: self.from,
+            since: None,
+        })
+        .insert_resource(Recording {
+            images,
+            taken: 0,
+            every: u64::from(self.every.max(1)),
+            seen: 0,
             queued,
             frames,
         })
-        .add_systems(Last, take_frame);
+        .add_systems(PreUpdate, roll)
+        .add_systems(Last, (take_frame, keep_pace).chain());
     }
 }
 
@@ -92,49 +139,135 @@ fn save_fast(frame: &image::RgbImage, path: &std::path::Path) -> image::ImageRes
     )
 }
 
+/// Hands the images to ffmpeg as they are, in order, until all `images` have come.
+fn into_video(
+    frames: &mpsc::Receiver<(u64, Image)>,
+    images: u64,
+    path: &std::path::Path,
+    fps: f32,
+    queued: &Mutex<usize>,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut early = std::collections::BTreeMap::new();
+    let mut next = 0;
+    let mut encoder = None;
+    while next < images {
+        let Ok((number, image)) = frames.recv() else {
+            break;
+        };
+        early.insert(number, image);
+        while let Some(image) = early.remove(&next) {
+            if encoder.is_none() {
+                let size = image.size();
+                let blue_first =
+                    format!("{:?}", image.texture_descriptor.format).starts_with("Bgra");
+                encoder = Some(
+                    Command::new("ffmpeg")
+                        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt"])
+                        .arg(if blue_first { "bgr0" } else { "rgb0" })
+                        .args(["-s", &format!("{}x{}", size.x, size.y)])
+                        .args(["-r", &fps.to_string(), "-i", "-"])
+                        // Nearly lossless and quick: it is cut and written again after.
+                        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "12"])
+                        .args(["-pix_fmt", "yuv420p", "-threads", "2"])
+                        .arg(path)
+                        .stdin(Stdio::piped())
+                        .spawn()?,
+                );
+            }
+            let input = encoder.as_mut().and_then(|encoder| encoder.stdin.as_mut());
+            if let (Some(input), Some(pixels)) = (input, image.data.as_ref()) {
+                input.write_all(pixels)?;
+            }
+            next += 1;
+            // The last one counts once the file is closed: the game quits when none is waiting.
+            if next == images
+                && let Some(mut encoder) = encoder.take()
+            {
+                drop(encoder.stdin.take());
+                encoder.wait()?;
+            }
+            if let Ok(mut queued) = queued.lock() {
+                *queued = queued.saturating_sub(1);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Begins the film when its moment has come.
+fn roll(
+    mut rolling: ResMut<Rolling>,
+    time: Res<Time<Real>>,
+    lobby: Option<Res<CurrentLobby>>,
+    view: Option<Res<RaceView>>,
+) {
+    if rolling.since.is_some() {
+        return;
+    }
+    let race = || {
+        let phase = &lobby.as_ref()?.0.as_ref()?.state.as_ref()?.phase;
+        let view = view.as_ref()?;
+        let LobbyPhase::Racing { start_tick } = phase else {
+            return None;
+        };
+        let tick = view.own_tick.or(view.tick)?;
+        Some((tick - f64::from(*start_tick)) / f64::from(TICK_RATE))
+    };
+    let begun = match rolling.from {
+        Some(from) => race().is_some_and(|race| race >= f64::from(from)),
+        None => true,
+    };
+    if begun {
+        rolling.since = Some(time.elapsed_secs_f64());
+    }
+}
+
+/// Waits until the frame just drawn is due: the film's frames are all as long as each other, the
+/// time they take to make is not.
+fn keep_pace(time: Res<Time<Real>>) {
+    if let Some(due) = time.last_update() {
+        std::thread::sleep(slow_clock::until(due));
+    }
+}
+
 fn take_frame(
     mut commands: Commands,
     mut recording: ResMut<Recording>,
-    time: Res<Time<Real>>,
+    rolling: Res<Rolling>,
     mut exit: MessageWriter<AppExit>,
+    mut waited: Local<u32>,
 ) {
-    let now = time.elapsed_secs_f64();
-    let started = *recording.started.get_or_insert(now);
-    let elapsed = now - started;
-    if elapsed > recording.seconds {
-        // Every frame asked for is in the queue or written: give the encoders a moment.
+    if rolling.since.is_none() {
+        return;
+    }
+    if recording.taken >= recording.images {
+        // Every frame asked for is in the queue or written: give the last ones time to come back
+        // from the graphics card, and the encoders to finish.
+        *waited += 1;
         let waiting = recording.queued.lock().map_or(0, |queued| *queued);
-        if waiting == 0 || elapsed > recording.seconds + 20.0 {
+        if *waited > 30 && waiting == 0 {
             exit.write(AppExit::Success);
         }
         return;
     }
-    // On a clock of its own, a frame due every `every`, a little early allowed: a game drawing at
-    // just over 60 a second otherwise misses every other frame of a recording at 60, the one
-    // that comes a hair too soon (since v1.0.0-rc.71; recordings at 60 held 33 a second).
-    if now < recording.last + recording.every * 0.75 {
+    recording.seen += 1;
+    if !(recording.seen - 1).is_multiple_of(recording.every) {
         return;
     }
-    recording.last = (recording.last + recording.every).max(now - recording.every);
-    let path = recording
-        .dir
-        .join(format!("frame_{:08}.png", (elapsed * 1000.0) as u64));
+    let number = recording.taken;
+    recording.taken += 1;
     let frames = recording.frames.clone();
     let queued = Arc::clone(&recording.queued);
     commands.spawn(Screenshot::primary_window()).observe(
         move |captured: On<ScreenshotCaptured>| {
             if let Ok(mut count) = queued.lock() {
-                if *count >= QUEUE {
-                    return;
-                }
                 *count += 1;
             }
-            if frames
-                .try_send((path.clone(), captured.image.clone()))
-                .is_err()
-                && let Ok(mut count) = queued.lock()
-            {
-                *count = count.saturating_sub(1);
+            // Waits for room rather than losing an image.
+            if frames.send((number, captured.image.clone())).is_err() {
+                error!("nothing is left to encode the film's frames");
             }
         },
     );

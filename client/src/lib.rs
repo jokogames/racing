@@ -9,12 +9,16 @@ mod city;
 mod controls;
 mod dice;
 mod display;
+mod dome;
 mod drift_sparks;
 mod editor;
 mod geometry;
+mod glow;
+mod hop_ahead;
 mod i18n;
 mod latency;
 mod lobby;
+mod motes;
 mod net;
 mod nickname;
 mod palette;
@@ -33,6 +37,7 @@ mod screen;
 mod settings;
 mod skid_marks;
 mod sky;
+mod slow_clock;
 mod sound;
 mod spectator;
 mod track;
@@ -47,6 +52,7 @@ mod weight;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod window_icon;
 mod world;
+mod worlds;
 
 use bevy::prelude::*;
 
@@ -168,6 +174,7 @@ pub fn main() {
     #[cfg(target_arch = "wasm32")]
     app.add_plugins(web_shadows::WebShadowsPlugin);
     app.add_plugins(polish::PolishPlugin);
+    app.add_plugins((dome::DomePlugin, glow::GlowPlugin, motes::MotesPlugin));
     app.add_plugins(ambience::AmbiencePlugin);
     app.add_plugins(turbo_fx::TurboFxPlugin);
     app.add_plugins(drift_sparks::DriftSparksPlugin);
@@ -188,12 +195,12 @@ pub fn main() {
         });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some((dir, fps, seconds)) = settings.record {
+    if let Some(film) = settings.record {
         app.add_plugins(sound::tape::TapePlugin {
-            dir: dir.clone(),
-            seconds,
+            dir: film.dir.clone(),
+            seconds: film.seconds,
         });
-        app.add_plugins(record::RecordPlugin { dir, fps, seconds });
+        app.add_plugins(film);
     }
 
     app.run();

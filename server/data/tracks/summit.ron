@@ -1,0 +1,62 @@
+// Summit: the narrowest road, to the top of a mountain and back down its other face. Hairpins with
+// nothing on the outside, two hundred meters of climb, and a leap off the peak.
+//
+// 7.33 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Summit",
+    theme: Summit,
+    difficulty: Some(Hard),
+    width: 65.0,
+    segments: [
+        Straight(length: 132.0),
+        Turn(angle: -68.028, radius: 206.374, transition: 95.0, banking: 22.0),
+        Turn(angle: 158.982, radius: 179.561, transition: 84.0, banking: 22.0),
+        Turn(angle: -174.514, radius: 174.617, transition: 81.0, banking: 22.0),
+        Turn(angle: 164.446, radius: 174.602, transition: 81.0, banking: 22.0),
+        Turn(angle: -158.419, radius: 179.633, transition: 84.0, banking: 22.0),
+        Turn(angle: 58.58, radius: 192.352, transition: 88.0, banking: 22.0),
+        Turn(angle: -93.272, radius: 187.065, transition: 86.0, banking: 22.0),
+        Straight(length: 197.592),
+        Turn(angle: -137.768, radius: 202.45, transition: 88.0, banking: 22.0),
+        Turn(angle: 96.755, radius: 190.894, transition: 84.0, banking: 22.0),
+        Turn(angle: -107.664, radius: 191.492, transition: 84.0, banking: 22.0),
+        Turn(angle: 124.52, radius: 191.998, transition: 84.0, banking: 22.0),
+        Turn(angle: -78.16, radius: 195.306, transition: 86.0, banking: 22.0),
+        Turn(angle: 69.797, radius: 215.699, transition: 95.0, banking: 22.0),
+        Turn(angle: -215.255, radius: 215.001, transition: 95.0, banking: 22.0),
+        Straight(length: 90.0),
+    ],
+    elevation: [
+        (at: 132.0, height: 20.0),
+        (at: 472.0, height: 30.0),
+        (at: 1054.3, height: 52.0),
+        (at: 1667.1, height: 78.0),
+        (at: 2249.3, height: 106.0),
+        (at: 2829.9, height: 134.0),
+        (at: 3114.6, height: 156.0),
+        (at: 3505.1, height: 178.0),
+        (at: 3603.9, height: 196.0),
+        (at: 3702.7, height: 176.0),
+        (at: 4277.5, height: 146.0),
+        (at: 4683.9, height: 122.0),
+        (at: 5127.7, height: 96.0),
+        (at: 5629.0, height: 74.0),
+        (at: 5981.4, height: 52.0),
+        (at: 6339.1, height: 30.0),
+        (at: 7241.9, height: 20.0),
+    ],
+    gaps: [
+        (at: 3592.6, length: 70.0),
+    ],
+    checkpoints: [
+        472.0,
+        2249.3,
+        3309.9,
+        4683.9,
+    ],
+    breaches: [
+        (at: 1054.3, length: 612.7999, side: Right),
+        (at: 1667.1, length: 582.2001, side: Left),
+        (at: 5127.7, length: 501.2998, side: Left),
+    ],
+)

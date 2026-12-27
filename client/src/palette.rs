@@ -32,29 +32,33 @@ pub const NEONS: [Color; 6] = [
 const BLEND: f32 = 90.0;
 
 thread_local! {
+    /// The neons a world's zones wear instead of [`NEONS`] while it is built (see [`with_neons`]).
+    static OWN: Cell<Option<[Color; 3]>> = const { Cell::new(None) };
     /// The neon of the zone the prop being built stands in (see [`with_zone`]).
     static ZONE: Cell<Color> = const { Cell::new(NEON_BLUE) };
 }
 
 /// The neon of the zone `distance` meters along `track`'s lap stands in.
 pub fn zone_neon(track: &Track, distance: f32) -> Color {
-    zone_color(track.gates(), track.length(), distance)
+    let own = OWN.with(Cell::get);
+    let neons = own.as_ref().map_or(&NEONS[..], |own| &own[..]);
+    zone_color(neons, track.gates(), track.length(), distance)
 }
 
 /// The neon at `distance` along a lap `length` meters round cut at `gates`.
-fn zone_color(gates: &[f32], length: f32, distance: f32) -> Color {
+fn zone_color(neons: &[Color], gates: &[f32], length: f32, distance: f32) -> Color {
     let bounds: Vec<f32> = gates
         .iter()
         .copied()
         .filter(|gate| *gate > 0.0 && *gate < length)
         .collect();
     if bounds.is_empty() || length <= 0.0 {
-        return NEONS[0];
+        return neons[0];
     }
     let distance = distance.rem_euclid(length);
     let zone = |distance: f32| {
         let distance = distance.rem_euclid(length);
-        NEONS[bounds.iter().filter(|gate| **gate <= distance).count() % NEONS.len()]
+        neons[bounds.iter().filter(|gate| **gate <= distance).count() % neons.len()]
     };
     // The nearest place where one zone gives way to another: a gate, or the line, where the last
     // zone meets the first.
@@ -74,6 +78,14 @@ fn zone_color(gates: &[f32], length: f32, distance: f32) -> Color {
     let t = (nearest + BLEND / 2.0) / BLEND;
     let t = t * t * (3.0 - 2.0 * t);
     Color::LinearRgba(before * (1.0 - t) + after * t)
+}
+
+/// Runs `build` with `neons` for the zones' colors.
+pub fn with_neons<T>(neons: [Color; 3], build: impl FnOnce() -> T) -> T {
+    let before = OWN.with(|own| own.replace(Some(neons)));
+    let built = build();
+    OWN.with(|own| own.set(before));
+    built
 }
 
 /// Runs `build` with the zone neon of `distance` along `track` as the one [`zone`] gives.
@@ -98,7 +110,7 @@ mod tests {
     #[test]
     fn each_zone_wears_its_own_neon_and_fades_into_the_next() {
         let gates = [700.0, 1400.0];
-        let at = |distance| zone_color(&gates, 2000.0, distance).to_linear();
+        let at = |distance| zone_color(&NEONS, &gates, 2000.0, distance).to_linear();
         assert_eq!(at(300.0), NEONS[0].to_linear());
         assert_eq!(at(1000.0), NEONS[1].to_linear());
         assert_eq!(at(1700.0), NEONS[2].to_linear());
@@ -107,6 +119,6 @@ mod tests {
         assert_ne!(middle, NEONS[1].to_linear());
         // Across the line the last zone fades into the first too.
         assert_ne!(at(1995.0), NEONS[2].to_linear());
-        assert_eq!(zone_color(&[], 900.0, 450.0), NEONS[0]);
+        assert_eq!(zone_color(&NEONS, &[], 900.0, 450.0), NEONS[0]);
     }
 }

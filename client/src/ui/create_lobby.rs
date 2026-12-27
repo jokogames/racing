@@ -16,6 +16,7 @@ use racing_protocol::{
 };
 
 use racing_sim::car::CarTuning;
+use racing_sim::track::Difficulty;
 
 use super::lobbies::BrowserSystems;
 use super::navigation::MenuInput;
@@ -175,7 +176,7 @@ fn spawn_dialog(
     let track_count = tracks.0.len().max(1) as u8;
     // The track chosen last time, unless the server no longer has it.
     let wanted_track = chosen.track.as_deref().unwrap_or(DEFAULT_TRACK);
-    let track_position = |wanted: &str| tracks.0.keys().position(|key| key == wanted);
+    let track_position = |wanted: &str| tracks.ordered().iter().position(|(key, _)| *key == wanted);
     let default_track = track_position(wanted_track)
         .or_else(|| track_position(DEFAULT_TRACK))
         .unwrap_or(0) as u8;
@@ -648,6 +649,15 @@ fn show_tweaks(
     }
 }
 
+/// What the pool a circuit is in is called.
+fn pool(difficulty: Difficulty) -> &'static str {
+    match difficulty {
+        Difficulty::Easy => "EASY TO MEDIUM",
+        Difficulty::Medium => "MEDIUM TO HARD",
+        Difficulty::Hard => "HARD",
+    }
+}
+
 fn update_dialog(
     mut commands: Commands,
     mut dialog: ResMut<CreateDialog>,
@@ -728,7 +738,12 @@ fn update_dialog(
     let track = steppers
         .iter()
         .find(|(setting, _)| **setting == Setting::Track)
-        .and_then(|(_, stepper)| tracks.0.values().nth(usize::from(stepper.value)));
+        .and_then(|(_, stepper)| {
+            tracks
+                .ordered()
+                .get(usize::from(stepper.value))
+                .map(|(_, track)| *track)
+        });
     if let Some(track) = track {
         for (preview, text, image) in &mut previews {
             match (preview, text, image) {
@@ -752,6 +767,10 @@ fn update_dialog(
                         "{length} m per lap",
                         &[("length", &format!("{:.0}", track.track.length()))],
                     );
+                    let length = match track.description.difficulty {
+                        Some(difficulty) => format!("{}  ·  {length}", tr(pool(difficulty))),
+                        None => length,
+                    };
                     if text.0 != length {
                         text.0 = length;
                     }
@@ -860,7 +879,8 @@ fn confirm(
     ) else {
         return;
     };
-    let Some(track) = tracks.0.keys().nth(usize::from(track)) else {
+    let ordered = tracks.ordered();
+    let Some((track, _)) = ordered.get(usize::from(track)) else {
         return;
     };
     // Only the numbers moved off 100 %.
@@ -882,7 +902,7 @@ fn confirm(
         .collect();
     let settings = LobbySettings {
         name: field.value().to_string(),
-        track: track.clone(),
+        track: (*track).clone(),
         laps,
         min_players,
         max_players,

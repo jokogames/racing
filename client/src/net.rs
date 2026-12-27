@@ -363,11 +363,11 @@ async fn run_session(
                     ServerMessage::Queue(status) => NetEvent::Queue(status),
                     ServerMessage::Snapshot(snapshot) => NetEvent::Snapshot {
                         snapshot,
-                        received: Instant::now(),
+                        received: crate::slow_clock::now(),
                     },
                     ServerMessage::Pong(number) => NetEvent::Pong {
                         number,
-                        received: Instant::now(),
+                        received: crate::slow_clock::now(),
                     },
                     ServerMessage::Tracks(tracks) => NetEvent::Tracks(tracks),
                     ServerMessage::Published(result) => NetEvent::Published(result),

@@ -57,6 +57,20 @@ pub struct TrackEntry {
 }
 
 impl Tracks {
+    /// The circuits as they are picked from: the three pools from the easiest to the hardest, the
+    /// game's test hall, then what players published, each by name.
+    pub fn ordered(&self) -> Vec<(&String, &TrackEntry)> {
+        let mut tracks: Vec<_> = self.0.iter().collect();
+        tracks.sort_by_key(|(_, entry)| {
+            let pool = entry
+                .description
+                .difficulty
+                .map_or(u8::MAX, |difficulty| difficulty as u8);
+            (entry.author.is_some(), pool, &entry.description.name)
+        });
+        tracks
+    }
+
     /// Takes the server's list of tracks in place of the last one.
     pub fn store(&mut self, infos: &[TrackInfo], images: &mut Assets<Image>) {
         self.0.clear();

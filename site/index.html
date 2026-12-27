@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Racing — online arcade racing at full speed</title>
-  <meta name="description" content="Racing: an online arcade racing game at full speed, with no brakes. Drift to charge a boost, jump and fly over the void, race fifteen others through a neon city at night. In beta, out January 1, 2027. Play in your browser or download it for Windows, Linux and macOS.">
+  <meta name="description" content="Racing: an online arcade racing game at full speed, with no brakes. Drift to charge a boost, jump and fly over the void, race fifteen others round twelve worlds. In beta, out January 1, 2027. Play in your browser or download it for Windows, Linux and macOS.">
   <meta property="og:title" content="Racing">
   <meta property="og:description" content="Online arcade racing at full speed. No brakes. Out January 1, 2027.">
   <meta property="og:image" content="img/hero.jpg">
@@ -256,14 +256,27 @@
     }
     kbd.pad { border-color: rgba(26, 155, 255, 0.55); color: var(--neon); }
 
-    .circuit {
-      position: relative;
+    .pool {
+      max-width: var(--width);
+      margin: 34px auto 14px;
+      color: var(--neon);
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: 1px;
+    }
+    .circuits {
       max-width: var(--width);
       margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+      gap: 16px;
+    }
+    .circuit {
+      position: relative;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid var(--border);
-      min-height: clamp(280px, 40vw, 440px);
+      min-height: clamp(260px, 24vw, 330px);
       display: flex;
       align-items: flex-end;
     }
@@ -335,7 +348,7 @@
       <div class="hero-inner">
         <div class="kicker"><span class="beta">BETA</span><span><span lang="en">BY JOKO GAMES</span><span lang="fr">PAR JOKO GAMES</span></span></div>
         <h1>RACING</h1>
-        <p class="tagline"><span lang="en">Online arcade racing at full speed. <strong>No brakes.</strong> Drift to charge a boost, jump and fly over the void, race fifteen others through a neon city at night.</span><span lang="fr">Course arcade en ligne à pleine vitesse. <strong>Sans frein.</strong> Drifte pour charger un boost, saute et vole au-dessus du vide, affronte quinze autres pilotes dans une ville néon, la nuit.</span></p>
+        <p class="tagline"><span lang="en">Online arcade racing at full speed. <strong>No brakes.</strong> Drift to charge a boost, jump and fly over the void, race fifteen others through a neon city at night.</span><span lang="fr">Course arcade en ligne à pleine vitesse. <strong>Sans frein.</strong> Drifte pour charger un boost, saute et vole au-dessus du vide, affronte quinze autres pilotes dans douze mondes.</span></p>
         <div class="menu">
           <a class="button primary" href="play/"><span lang="en">Play now <span class="sub">IN THE BROWSER</span></span><span lang="fr">Jouer <span class="sub">DANS LE NAVIGATEUR</span></span></a>
           <a class="button secondary" href="#download"><span lang="en">Download</span><span lang="fr">Télécharger</span> <span class="sub">WINDOWS · LINUX · MACOS · ANDROID</span></a>
@@ -420,16 +433,113 @@
     <section id="circuits">
       <div class="section-head">
         <h2>Circuits</h2>
-        <p class="lead"><span lang="en">One test hall for now, to get the driving right. Richer circuits will come after it.</span><span lang="fr">Un hall de test pour l'instant, pour mettre au point la conduite. Des circuits plus riches viendront ensuite.</span></p>
+        <p class="lead"><span lang="en">Twelve circuits, twelve worlds, in three pools from the first drift to the hardest line.</span><span lang="fr">Douze circuits, douze mondes, en trois groupes, du premier drift à la trajectoire la plus dure.</span></p>
       </div>
-      <article class="circuit">
-        <img src="img/bunny.jpg" alt="A car racing down the long straight of a bright test hall, distances painted on the road">
-        <div class="body">
-          <h3>Bunny Hop</h3>
-          <div class="facts"><span lang="en">4.8 KM · 2 BANKED TURNS · 2 LAPS IN QUICK PLAY</span><span lang="fr">4,8 KM · 2 VIRAGES RELEVÉS · 2 TOURS EN PARTIE RAPIDE</span></div>
-          <p><span lang="en">Two straights of 2 km, 80 m wide, joined by two banked turns: all the room to try top speed, jumps and drifts.</span><span lang="fr">Deux lignes droites de 2 km, larges de 80 m, reliées par deux virages relevés : toute la place pour essayer la vitesse de pointe, les sauts et les drifts.</span></p>
-        </div>
-      </article>
+      <h3 class="pool"><span lang="en">Easy to medium</span><span lang="fr">Facile à moyen</span></h3>
+      <div class="circuits">
+        <article class="circuit">
+          <img src="img/circuit-marina.jpg" alt="Marina" loading="lazy">
+          <div class="body">
+            <h3>Marina</h3>
+            <div class="facts"><span lang="en">5.4 KM</span><span lang="fr">5,4 KM</span></div>
+            <p><span lang="en">A container port at dusk: long open bends around the basins and one arched bridge over the harbor mouth.</span><span lang="fr">Un port à conteneurs au crépuscule : de longs virages ouverts autour des bassins et un pont en arc sur l'entrée du port.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-sequoia.jpg" alt="Sequoia" loading="lazy">
+          <div class="body">
+            <h3>Sequoia</h3>
+            <div class="facts"><span lang="en">6.0 KM</span><span lang="fr">6,0 KM</span></div>
+            <p><span lang="en">A road thrown over the hills of a forest of giants, whose crests let go of the car.</span><span lang="fr">Une route jetée sur les collines d'une forêt de géants, dont les crêtes font décoller la voiture.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-mesa.jpg" alt="Mesa" loading="lazy">
+          <div class="body">
+            <h3>Mesa</h3>
+            <div class="facts"><span lang="en">6.6 KM</span><span lang="fr">6,6 KM</span></div>
+            <p><span lang="en">Great bowls cut in the rock of a canyon, banked so high that they hold the car.</span><span lang="fr">De grandes cuvettes taillées dans la roche d'un canyon, si relevées qu'elles tiennent la voiture.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-polaris.jpg" alt="Polaris" loading="lazy">
+          <div class="body">
+            <h3>Polaris</h3>
+            <div class="facts"><span lang="en">6.0 KM</span><span lang="fr">6,0 KM</span></div>
+            <p><span lang="en">The widest road of all, over a frozen lake under the northern lights.</span><span lang="fr">La route la plus large de toutes, sur un lac gelé sous les aurores boréales.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-zephyr.jpg" alt="Zephyr" loading="lazy">
+          <div class="body">
+            <h3>Zephyr</h3>
+            <div class="facts"><span lang="en">6.0 KM</span><span lang="fr">6,0 KM</span></div>
+            <p><span lang="en">Islands floating over a sea of clouds, a short hop between one and the next.</span><span lang="fr">Des îles au-dessus d'une mer de nuages, un petit saut entre l'une et la suivante.</span></p>
+          </div>
+        </article>
+      </div>
+      <h3 class="pool"><span lang="en">Medium to hard</span><span lang="fr">Moyen à difficile</span></h3>
+      <div class="circuits">
+        <article class="circuit">
+          <img src="img/circuit-boulevard.jpg" alt="Boulevard" loading="lazy">
+          <div class="body">
+            <h3>Boulevard</h3>
+            <div class="facts"><span lang="en">6.5 KM</span><span lang="fr">6,5 KM</span></div>
+            <p><span lang="en">A great city after the rain, its square corners to be thrown into early.</span><span lang="fr">Une grande ville après la pluie, des angles droits où il faut se jeter tôt.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-vulcan.jpg" alt="Vulcan" loading="lazy">
+          <div class="body">
+            <h3>Vulcan</h3>
+            <div class="facts"><span lang="en">5.9 KM</span><span lang="fr">5,9 KM</span></div>
+            <p><span lang="en">A foundry hung over the lava: chicanes between the furnaces, on half the road.</span><span lang="fr">Une fonderie suspendue au-dessus de la lave : des chicanes entre les fourneaux, sur une demi-route.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-cascade.jpg" alt="Cascade" loading="lazy">
+          <div class="body">
+            <h3>Cascade</h3>
+            <div class="facts"><span lang="en">6.8 KM</span><span lang="fr">6,8 KM</span></div>
+            <p><span lang="en">Along the crest of a dam, then down its valley from one hairpin to the next.</span><span lang="fr">Sur la crête d'un barrage, puis en bas de la vallée d'une épingle à l'autre.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-abyss.jpg" alt="Abyss" loading="lazy">
+          <div class="body">
+            <h3>Abyss</h3>
+            <div class="facts"><span lang="en">6.8 KM</span><span lang="fr">6,8 KM</span></div>
+            <p><span lang="en">Domes at the bottom of the sea, and a corkscrew winding down into the trench.</span><span lang="fr">Des dômes au fond de la mer, et un tire-bouchon qui descend dans la fosse.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-halo.jpg" alt="Halo" loading="lazy">
+          <div class="body">
+            <h3>Halo</h3>
+            <div class="facts"><span lang="en">8.7 KM</span><span lang="fr">8,7 KM</span></div>
+            <p><span lang="en">A station in orbit, its road broken from ring to ring: made to be bunny hopped.</span><span lang="fr">Une station en orbite, sa route rompue d'un anneau à l'autre : faite pour le bunny hop.</span></p>
+          </div>
+        </article>
+      </div>
+      <h3 class="pool"><span lang="en">Hard</span><span lang="fr">Difficile</span></h3>
+      <div class="circuits">
+        <article class="circuit">
+          <img src="img/circuit-tempest.jpg" alt="Tempest" loading="lazy">
+          <div class="body">
+            <h3>Tempest</h3>
+            <div class="facts"><span lang="en">6.9 KM</span><span lang="fr">6,9 KM</span></div>
+            <p><span lang="en">Rigs at sea in a storm: five gaps over the waves, and bends without a wall.</span><span lang="fr">Des plateformes en mer dans la tempête : cinq trous au-dessus des vagues, et des virages sans mur.</span></p>
+          </div>
+        </article>
+        <article class="circuit">
+          <img src="img/circuit-summit.jpg" alt="Summit" loading="lazy">
+          <div class="body">
+            <h3>Summit</h3>
+            <div class="facts"><span lang="en">7.3 KM</span><span lang="fr">7,3 KM</span></div>
+            <p><span lang="en">The narrowest road, up a mountain and down its other face, hairpin after hairpin.</span><span lang="fr">La route la plus étroite, en haut d'une montagne puis sur son autre face, épingle après épingle.</span></p>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section id="download">

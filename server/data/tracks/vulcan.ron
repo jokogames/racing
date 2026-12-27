@@ -1,0 +1,54 @@
+// Vulcan: a foundry hung over the lava of a volcano. Chicanes between the furnaces, the road
+// pinched to half its width where they leave the least room, and a drop to the fire.
+//
+// 5.92 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Vulcan",
+    theme: Forge,
+    difficulty: Some(Medium),
+    width: 68.0,
+    segments: [
+        Straight(length: 138.0),
+        Turn(angle: 30.924, radius: 238.126, transition: 61.0, banking: 10.0),
+        Turn(angle: -95.284, radius: 194.502, transition: 88.0, banking: 10.0),
+        Turn(angle: 90.799, radius: 194.553, transition: 88.0, banking: 10.0),
+        Turn(angle: -51.776, radius: 213.472, transition: 92.0, banking: 10.0),
+        Straight(length: 211.909),
+        Turn(angle: 163.878, radius: 198.37, transition: 92.0, banking: 10.0),
+        Turn(angle: -58.245, radius: 191.4, transition: 88.0, banking: 10.0),
+        Turn(angle: 84.944, radius: 191.273, transition: 88.0, banking: 10.0),
+        Straight(length: 86.346),
+        Turn(angle: -70.061, radius: 196.082, transition: 90.0, banking: 10.0),
+        Turn(angle: 143.155, radius: 196.358, transition: 90.0, banking: 10.0),
+        Turn(angle: -72.466, radius: 195.002, transition: 88.0, banking: 10.0),
+        Turn(angle: 92.023, radius: 196.138, transition: 88.0, banking: 10.0),
+        Turn(angle: -75.545, radius: 207.009, transition: 92.0, banking: 10.0),
+        Turn(angle: 177.654, radius: 222.93, transition: 97.0, banking: 10.0),
+        Straight(length: 90.0),
+    ],
+    elevation: [
+        (at: 138.0, height: 40.0),
+        (at: 327.5, height: 40.0),
+        (at: 739.0, height: 34.0),
+        (at: 1135.3, height: 38.0),
+        (at: 1420.2, height: 44.0),
+        (at: 2291.5, height: 24.0),
+        (at: 2574.1, height: 16.0),
+        (at: 2945.6, height: 14.0),
+        (at: 3361.8, height: 22.0),
+        (at: 3942.4, height: 34.0),
+        (at: 4277.0, height: 46.0),
+        (at: 4680.0, height: 52.0),
+        (at: 5045.0, height: 46.0),
+        (at: 5833.2, height: 40.0),
+    ],
+    narrows: [
+        (at: 1496.2, length: 60.0, width: 34.0, blend: 90.0),
+        (at: 2958.8, length: 60.0, width: 34.0, blend: 90.0),
+    ],
+    checkpoints: [
+        739.0,
+        2291.5,
+        3361.8,
+    ],
+)

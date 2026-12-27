@@ -14,12 +14,10 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use racing_sim::track::{Track, TrackPoint};
+use racing_sim::track::Track;
 
-use super::{
-    MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, for_each_segment, girders, markings,
-    on_road, road, start_line, straight, underside,
-};
+use super::course::{self, Onto, Paint};
+use super::{MARKING_HEIGHT, SLAB, WALL_HEIGHT, WALL_THICKNESS, beside, on_road};
 use crate::ambience::{AIR, AIR_DENSITY};
 use crate::dice::Dice;
 use crate::geometry::{Frame, Geometry};
@@ -41,9 +39,6 @@ const WHITE: Color = Color::srgb(0.93, 0.94, 0.95);
 const LAMP: Color = Color::linear_rgb(1.35, 1.42, 1.5);
 /// The lines of light up the walls.
 const COVE: Color = Color::linear_rgb(0.5, 1.15, 1.6);
-/// A plate's face, and the neon that lines it (since v1.0.0-rc.71).
-const PLATE: Color = Color::srgb(0.1, 0.22, 0.42);
-const PLATE_NEON: Color = Color::srgb(0.2, 0.85, 1.0);
 const WINDOW: Color = Color::srgb(0.62, 0.86, 0.97);
 
 /// How many meters a texture's tile covers.
@@ -203,6 +198,7 @@ fn surface(texture: Option<Handle<Image>>, finish: &Finish, lamps: HallLamps) ->
                 lamps: lamps.0,
                 surface: Vec4::new(finish.mirror, 0.0, finish.worn, 1.0),
                 air: Vec4::new(air.red, air.green, air.blue, AIR_DENSITY),
+                ..default()
             },
         },
     }
@@ -247,116 +243,32 @@ struct Hall {
 
 fn build(track: &Track) -> Hall {
     let mut hall = Hall::default();
-    road(&mut hall.road, track, ROAD);
-    underside(&mut hall.plain, track);
-    barriers(&mut hall, track);
-    start_line(&mut hall.plain, track);
-    markings::edge_lines(&mut hall.plain, track);
-    markings::grid_boxes(&mut hall.plain, track);
-    markings::pads(&mut hall.neon, &mut hall.glow, track);
-    markings::gap_lips(&mut hall.plain, &mut hall.neon, &mut hall.glow, track);
-    markings::checkpoints(&mut hall.neon, &mut hall.glow, track);
-    girders::girders(&mut hall.plain, &mut hall.neon, track);
-    lanes(&mut hall.plain, track);
+    course::course(
+        &mut Onto {
+            road: &mut hall.road,
+            plain: &mut hall.plain,
+            neon: &mut hall.neon,
+            glow: &mut hall.glow,
+        },
+        track,
+        &Paint {
+            road: ROAD,
+            faint: FAINT,
+            barrier: ORANGE,
+            stripe: WHITE,
+            edge: WHITE,
+            dark: DARK,
+            plates: 0.0,
+        },
+    );
     measures(&mut hall.plain, track);
     gantries(&mut hall, track);
-    plates(&mut hall, track);
 
     let room = Room::around(track);
     pillars(&mut hall.gridded, track, &room);
     shell(&mut hall, &room);
     blocks(&mut hall.gridded, track, &room);
     hall
-}
-
-/// What holds a car in: a barrier with its edges cut off, orange and white, a line of light along
-/// its foot in the color of its zone and the light it throws on the road. It stands where every
-/// circuit's wall stands, as high, so what is seen is what is hit.
-fn barriers(hall: &mut Hall, track: &Track) {
-    const CUT: f32 = 0.14;
-    const FOOT: f32 = 0.2;
-    const LIGHT: f32 = 0.34;
-    const REACH: f32 = 6.0;
-    let (tall, thick) = (WALL_HEIGHT, WALL_THICKNESS);
-    let striped = |distance: f32| (distance / CELL) as usize % 4 == 3;
-    for side in [1.0f32, -1.0] {
-        let mut piece = |from: f32, run: &[TrackPoint]| {
-            let (Some(a), Some(b)) = (run.first(), run.last()) else {
-                return;
-            };
-            let paint = if striped(from) { WHITE } else { ORANGE };
-            let at = |point: &TrackPoint, out: f32, height: f32| {
-                let edge = side * point.half_width;
-                let base = track.height_beside(point, edge);
-                world::position(beside(*point, edge + side * out), base + height)
-            };
-            let inside = (at(a, thick / 2.0, tall / 2.0) + at(b, thick / 2.0, tall / 2.0)) / 2.0;
-            let light = crate::palette::zone_neon(track, from).to_linear();
-            for (glows, (out, height), (next_out, next_height), color) in [
-                (false, (0.0, 0.0), (0.0, FOOT), DARK),
-                (
-                    true,
-                    (0.0, FOOT),
-                    (0.0, LIGHT),
-                    Color::LinearRgba(light * 2.0),
-                ),
-                (false, (0.0, LIGHT), (0.0, tall - CUT), paint),
-                (false, (0.0, tall - CUT), (CUT, tall), WHITE),
-                (false, (CUT, tall), (thick - CUT, tall), DARK),
-                (false, (thick - CUT, tall), (thick, tall - CUT), WHITE),
-                (false, (thick, tall - CUT), (thick, -SLAB), DARK),
-            ] {
-                let geometry = if glows {
-                    &mut hall.neon
-                } else {
-                    &mut hall.plain
-                };
-                geometry.quad_facing_away(
-                    [
-                        at(a, out, height),
-                        at(b, out, height),
-                        at(b, next_out, next_height),
-                        at(a, next_out, next_height),
-                    ],
-                    inside,
-                    color,
-                );
-            }
-            let edge = |point: &TrackPoint, inward: f32| {
-                let lateral = side * (point.half_width - inward);
-                on_road(track, *point, lateral, 1.5 * MARKING_HEIGHT)
-            };
-            let (lit, dark) = (Color::LinearRgba(light * 0.3), Color::BLACK);
-            hall.glow.quad_shaded(
-                [edge(a, 0.0), edge(b, 0.0), edge(b, REACH), edge(a, REACH)],
-                Vec3::Y,
-                [lit, lit, dark, dark],
-            );
-        };
-        let mut run: Vec<TrackPoint> = Vec::new();
-        let mut from = 0.0;
-        for_each_segment(track, |a, b, distance| {
-            let middle = distance + track.spacing() / 2.0;
-            let missing = track.breached(middle, side) || track.in_gap(middle);
-            let goes_on = run.last().is_some_and(|last| last.position == a.position)
-                && striped(from) == striped(distance)
-                && distance - from < CELL
-                && straight(&run, &b);
-            if missing || !goes_on {
-                piece(from, &run);
-                run.clear();
-            }
-            if missing {
-                return;
-            }
-            if run.is_empty() {
-                run.push(a);
-                from = distance;
-            }
-            run.push(b);
-        });
-        piece(from, &run);
-    }
 }
 
 /// The inside of the hall, in world coordinates.
@@ -643,46 +555,6 @@ fn blocks(gridded: &mut Geometry, track: &Track, room: &Room) {
     }
 }
 
-/// Lanes painted along the road, dashes 12 m long that follow its bends: they run toward where the
-/// road goes, so the speed is read in them and nothing crosses them.
-fn lanes(plain: &mut Geometry, track: &Track) {
-    const LANES: usize = 6;
-    const EVERY: f32 = 36.0;
-    const DASH: f32 = 12.0;
-    const PIECES: usize = 3;
-    let dashes = (track.length() / EVERY) as usize;
-    for dash in 0..dashes {
-        let from = track.length() * dash as f32 / dashes as f32;
-        if track.in_gap(from) || track.in_gap(from + DASH) {
-            continue;
-        }
-        for lane in 1..LANES {
-            for piece in 0..PIECES {
-                let at = |piece: usize| track.point_at(from + DASH * piece as f32 / PIECES as f32);
-                let (a, b) = (at(piece), at(piece + 1));
-                let line = |point: &TrackPoint, out: f32| {
-                    let share = 2.0 * lane as f32 / LANES as f32 - 1.0;
-                    on_road(
-                        track,
-                        *point,
-                        share * point.half_width + out,
-                        MARKING_HEIGHT,
-                    )
-                };
-                plain.quad_facing_up(
-                    [
-                        line(&a, 0.12),
-                        line(&a, -0.12),
-                        line(&b, -0.12),
-                        line(&b, 0.12),
-                    ],
-                    FAINT,
-                );
-            }
-        }
-    }
-}
-
 /// The distances painted on the road: a tick at both edges every 10 m, a line across it every 50,
 /// and either side of the middle, every 100, the number of meters since the line.
 fn measures(plain: &mut Geometry, track: &Track) {
@@ -743,65 +615,6 @@ fn stripe(plain: &mut Geometry, track: &Track, distance: f32, across: (f32, f32)
                 .map(|(point, lateral)| on_road(track, point, lateral, MARKING_HEIGHT)),
             FAINT,
         );
-    }
-}
-
-/// The plates an air dodge lands a car on: tall blue panels standing on their wall, lined in
-/// neon along their top and their ends, with a stripe of it every few meters so their speed past
-/// the car is seen.
-fn plates(hall: &mut Hall, track: &Track) {
-    const STEP: f32 = 4.0;
-    const THICK: f32 = 0.5;
-    for plate in track.plates() {
-        let side = if plate.side == racing_sim::track::scenery::Side::Left {
-            1.0
-        } else {
-            -1.0
-        };
-        let pieces = (plate.length / STEP).ceil().max(1.0) as usize;
-        for piece in 0..pieces {
-            let distance = (plate.at + piece as f32 * STEP).rem_euclid(track.length());
-            let point = track.point_at(distance);
-            let base = track.height_beside(&point, side * point.half_width);
-            // x along the road, z to its left, from the foot of the wall.
-            let frame = Frame::new(
-                world::position(point.position, base),
-                world::direction(point.direction),
-                world::direction(point.direction.perp()),
-            );
-            // A little toward the road, so its face never fights with the barrier's.
-            let inner = side * (point.half_width - 0.04);
-            let (near, far) = (inner, inner + side * THICK);
-            let (z0, z1) = (near.min(far), near.max(far));
-            let along = STEP.min(plate.length - piece as f32 * STEP) + 0.05;
-            hall.plain.block(
-                &frame,
-                Vec3::new(0.0, 0.0, z0),
-                Vec3::new(along, plate.height, z1),
-                PLATE,
-            );
-            hall.neon.block(
-                &frame,
-                Vec3::new(0.0, plate.height - 0.35, z0 - 0.05),
-                Vec3::new(along, plate.height, z1 + 0.05),
-                PLATE_NEON,
-            );
-            // And along its foot, on the face the road sees.
-            hall.neon.block(
-                &frame,
-                Vec3::new(0.0, 0.2, inner.min(inner - side * 0.02)),
-                Vec3::new(along, 0.36, inner.max(inner - side * 0.02)),
-                PLATE_NEON,
-            );
-            if piece % 3 == 0 {
-                hall.neon.block(
-                    &frame,
-                    Vec3::new(0.0, WALL_HEIGHT, z0 - 0.06),
-                    Vec3::new(0.25, plate.height, z1 + 0.06),
-                    PLATE_NEON,
-                );
-            }
-        }
     }
 }
 
@@ -1078,11 +891,37 @@ fn grid_texture() -> Image {
     })
 }
 
+/// What a road is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoadKind {
+    /// Dark asphalt.
+    Asphalt,
+    /// Metal or resin: a finer grain, hardly there.
+    Smooth,
+    /// Ice and packed snow: pale patches as wide as a car.
+    Frost,
+}
+
+/// The grain of a road, one tile of it.
+pub fn texture(kind: RoadKind) -> Image {
+    match kind {
+        RoadKind::Asphalt => road_texture(),
+        RoadKind::Smooth => grain_texture(0.8, [0.02, 0.012, 0.01], 0.0),
+        RoadKind::Frost => grain_texture(0.78, [0.03, 0.03, 0.02], 0.035),
+    }
+}
+
 /// The road's: dark asphalt, its grain fine and even. No joints and no grid (since v1.0.0-rc.82, the
 /// user's word "La texture au sol rend un peu moche avec cet angle de vue"): seen from just over the
 /// road, squares a few meters wide ran together into a web of crooked lines. The tile repeats every
 /// 8 m, so nothing in it is large enough to be recognized from one to the next.
 fn road_texture() -> Image {
+    grain_texture(0.62, [0.05, 0.055, 0.03], 0.0)
+}
+
+/// A road's grain around `shade`: its stones of one, three and seven pixels, each that strong, and
+/// soft patches a few meters wide, `cloudy` strong.
+fn grain_texture(shade: f32, stone: [f32; 3], cloudy: f32) -> Image {
     const SIDE: usize = 512;
     let mut dice = Dice::new(0x5AB);
     let grain: Vec<f32> = (0..SIDE * SIDE).map(|_| dice.range(-1.0, 1.0)).collect();
@@ -1098,7 +937,15 @@ fn road_texture() -> Image {
     };
     picture(SIDE, |u, v| {
         let (x, y) = ((u * SIDE as f32) as usize, (v * SIDE as f32) as usize);
-        0.62 + 0.05 * stones(x, y, 1) + 0.055 * stones(x, y, 3) + 0.03 * stones(x, y, 7)
+        // Whole waves over the tile, so it still repeats.
+        let wave = |a: f32, b: f32, c: f32| (std::f32::consts::TAU * (a * u + b * v) + c).sin();
+        let cloud = wave(1.0, 2.0, 0.6) * wave(2.0, -1.0, 1.9)
+            + 0.6 * wave(3.0, 1.0, 4.0) * wave(-1.0, 4.0, 2.2);
+        shade
+            + stone[0] * stones(x, y, 1)
+            + stone[1] * stones(x, y, 3)
+            + stone[2] * stones(x, y, 7)
+            + cloudy * cloud
     })
 }
 

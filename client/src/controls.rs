@@ -31,13 +31,13 @@
 use std::time::Duration;
 
 use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
-use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use racing_protocol::{ClientMessage, LobbyPhase};
 use racing_sim::autopilot;
 use racing_sim::car::{CarInput, Reset};
 
 use crate::bindings::{Action, Bindings};
+use crate::hop_ahead::HopAhead;
 use crate::latency::Latency;
 use crate::lobby::CurrentLobby;
 use crate::net::Network;
@@ -102,15 +102,21 @@ fn send_input(
     touch: Res<TouchControls>,
     preferences: Res<StoredPreferences>,
     time: Res<Time>,
-    // Two locals in one: a system takes at most sixteen parameters.
-    mut local: Local<(DigitalSteering, autopilot::BunnyHopRun)>,
+    // Three locals in one: a system takes at most sixteen parameters.
+    mut local: Local<(DigitalSteering, autopilot::BunnyHopRun, HopAhead)>,
     network: Res<Network>,
     mut last_sent: ResMut<LastSent>,
     mut latency: ResMut<Latency>,
     mut prediction: ResMut<Prediction>,
     held: Res<HeldActions>,
 ) {
-    let (digital, hop) = &mut *local;
+    let (digital, hop, hop_ahead) = &mut *local;
+    let tuning = current
+        .0
+        .as_ref()
+        .and_then(|membership| membership.state.as_ref())
+        .map(|state| state.tuning.clone());
+    let track_for_hops = track.as_ref().map(|track| track.0.clone());
     let input = if leave_dialog.open || view.own_car.is_none() {
         // Asking whether to leave, or spectating: the car lets go.
         CarInput::default()
@@ -206,13 +212,35 @@ fn send_input(
         .with_reset(held.reset)
     };
 
+    // `--hop-bends`: the pilot that looks for its hops, a few ticks ahead (see hop_ahead.rs).
+    if let (true, Some(style), Some(tuning), Some(track), Some(newest), Some(start_tick)) = (
+        script.hop_bends && view.own_car.is_some(),
+        script.autopilot,
+        &tuning,
+        track_for_hops,
+        prediction.newest_car(),
+        race_start(&current),
+    ) {
+        for (tick, input) in hop_ahead.inputs(newest, start_tick, tuning, &track, style) {
+            if last_sent.input == input {
+                continue;
+            }
+            let tick = prediction.place_on(input, tick);
+            let seq = last_sent.seq + 1;
+            network.send(ClientMessage::Input { input, tick, seq });
+            latency.input_sent(seq, crate::slow_clock::now(), tick);
+            *last_sent = LastSent { input, seq };
+        }
+        return;
+    }
+
     if last_sent.input != input {
         // Placed on the next tick of the player's own timeline, where their car is predicted,
         // and where the server will apply it too (see prediction.rs).
         let tick = prediction.place(input);
         let seq = last_sent.seq + 1;
         network.send(ClientMessage::Input { input, tick, seq });
-        latency.input_sent(seq, Instant::now(), tick);
+        latency.input_sent(seq, crate::slow_clock::now(), tick);
         *last_sent = LastSent { input, seq };
     }
 }
@@ -391,6 +419,13 @@ fn honk(
 }
 
 /// Whether the cars on screen wait on the grid for the start.
+fn race_start(current: &CurrentLobby) -> Option<u32> {
+    match current.0.as_ref()?.state.as_ref()?.phase {
+        LobbyPhase::Racing { start_tick } => Some(start_tick),
+        _ => None,
+    }
+}
+
 fn before_start(current: &CurrentLobby, view: &RaceView) -> bool {
     let phase = current
         .0

@@ -1,0 +1,47 @@
+// Mesa: great bowls cut in the rock of a canyon, banked so high that the car is held in them, tied
+// together by quick changes of side under the arches.
+//
+// 6.62 km round. Drawn by `sim/examples/circuits`, which is where to change it.
+(
+    name: "Mesa",
+    theme: Canyon,
+    difficulty: Some(Easy),
+    width: 72.0,
+    segments: [
+        Straight(length: 742.104),
+        Turn(angle: 152.969, radius: 246.861, transition: 106.0, banking: 24.0),
+        Straight(length: 72.0),
+        Turn(angle: -135.368, radius: 220.523, transition: 97.0, banking: 24.0),
+        Turn(angle: 197.015, radius: 223.653, transition: 101.0, banking: 24.0),
+        Turn(angle: -81.59, radius: 217.088, transition: 101.0, banking: 24.0),
+        Turn(angle: 117.065, radius: 205.585, transition: 97.0, banking: 24.0),
+        Turn(angle: -65.178, radius: 216.924, transition: 101.0, banking: 24.0),
+        Turn(angle: 106.318, radius: 206.04, transition: 97.0, banking: 24.0),
+        Turn(angle: -91.003, radius: 206.342, transition: 97.0, banking: 24.0),
+        Turn(angle: 159.772, radius: 225.387, transition: 106.0, banking: 24.0),
+        Straight(length: 642.104),
+    ],
+    elevation: [
+        (at: 742.1, height: 12.0),
+        (at: 1124.6, height: 20.0),
+        (at: 1507.2, height: 30.0),
+        (at: 2197.2, height: 40.0),
+        (at: 2632.2, height: 26.0),
+        (at: 3067.2, height: 16.0),
+        (at: 3477.4, height: 30.0),
+        (at: 3994.4, height: 44.0),
+        (at: 4342.2, height: 30.0),
+        (at: 4821.5, height: 20.0),
+        (at: 5246.2, height: 26.0),
+        (at: 5613.5, height: 20.0),
+        (at: 5980.7, height: 12.0),
+    ],
+    pads: [
+        (at: 1543.2, lateral: 16.0, length: 16.0, width: 12.0),
+    ],
+    checkpoints: [
+        742.1,
+        2197.2,
+        3994.4,
+    ],
+)

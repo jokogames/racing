@@ -26,6 +26,14 @@ pub struct PolishUniform {
     pub lamps: Vec4,
     pub surface: Vec4,
     pub air: Vec4,
+    pub high: Vec4,
+    pub low: Vec4,
+    pub sun: Vec4,
+    pub sun_color: Vec4,
+    pub water: Vec4,
+    pub play: Vec4,
+    pub cover: Vec4,
+    pub beds: Vec4,
 }
 
 impl MaterialExtension for Polish {
