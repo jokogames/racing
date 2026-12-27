@@ -65,9 +65,31 @@ pub struct Geometry {
     /// From which vertex on a surface takes light how: its roughness, and how much of a metal it
     /// is (see [`Geometry::finish`]).
     finishes: Vec<(usize, [f32; 2])>,
+    /// How far from the road what is being built stands, in meters: farther off it is drawn with
+    /// fewer sides (see [`Geometry::fewer`]). Zero for what a car may pass close by.
+    away: f32,
 }
 
 impl Geometry {
+    /// From now on what is built stands `gap` meters from the road.
+    pub fn stand_away(&mut self, gap: f32) {
+        self.away = gap.max(0.0);
+    }
+
+    /// How much of its detail something `size` meters wide keeps where it stands, from 0.3 to 1.
+    pub fn detail(&self, size: f32) -> f32 {
+        if self.away <= 0.0 {
+            return 1.0;
+        }
+        (10.0 * size / (self.away + 10.0)).sqrt().clamp(0.3, 1.0)
+    }
+
+    /// How many of its `sides` something round, `size` meters wide, is drawn with.
+    pub fn fewer(&self, sides: usize, size: f32) -> usize {
+        let least = if sides > 4 { 5 } else { 3 };
+        ((sides as f32 * self.detail(size)).round() as usize).clamp(least.min(sides), sides)
+    }
+
     /// A quad from four corners in order around it, facing `normal`. The winding is derived from
     /// the normal, so callers cannot get it wrong.
     pub fn quad(&mut self, corners: [Vec3; 4], normal: Vec3, color: Color) {
@@ -89,7 +111,14 @@ impl Geometry {
         } else {
             [0, 2, 1, 0, 3, 2]
         };
-        self.indices.extend(order.map(|index| base + index));
+        for triangle in order.chunks_exact(3) {
+            // A quad with two corners in one is a triangle: the other half is nothing to draw.
+            let [a, b, c] = [0, 1, 2].map(|index| corners[triangle[index] as usize]);
+            if a != b && b != c && c != a {
+                self.indices
+                    .extend(triangle.iter().map(|index| base + index));
+            }
+        }
     }
 
     /// A quad of a surface seen from above, such as the road: its normal comes from the corners
@@ -381,6 +410,10 @@ impl Geometry {
 
     /// A box with its edges cut off `cut` meters from its corners, so they catch the light.
     pub fn bevelled_block(&mut self, frame: &Frame, from: Vec3, to: Vec3, cut: f32, color: Color) {
+        if cut < 0.006 * self.away {
+            self.block(frame, from.min(to), from.max(to), color);
+            return;
+        }
         const SIGNS: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
         let (middle, half) = ((from + to) / 2.0, (to - from).abs() / 2.0);
         let inside = frame.point(middle);

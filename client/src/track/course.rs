@@ -98,7 +98,7 @@ fn plated_road(geometry: &mut Geometry, track: &Track, paint: &Paint) {
 /// What holds a car in: a barrier with its edges cut off, orange and white, a line of light along
 /// its foot in the color of its zone and the light it throws on the road. It stands where every
 /// circuit's wall stands, as high, so what is seen is what is hit.
-fn barriers(onto: &mut Onto, track: &Track, colors: &Paint) {
+pub fn barriers(onto: &mut Onto, track: &Track, colors: &Paint) {
     const CUT: f32 = 0.14;
     const FOOT: f32 = 0.2;
     const LIGHT: f32 = 0.34;

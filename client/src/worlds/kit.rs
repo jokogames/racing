@@ -111,6 +111,22 @@ impl<'a> Site<'a> {
         (self.min + self.max) / 2.0
     }
 
+    /// What is built from now on stands `gap` meters from the road, and is drawn no finer than that
+    /// shows; zero again for what goes by the road.
+    pub fn stand_away(&mut self, gap: f32) {
+        let parts = &mut self.parts;
+        for geometry in [
+            &mut parts.made,
+            &mut parts.windowed,
+            &mut parts.wild,
+            &mut parts.leaves,
+            &mut parts.neon,
+            &mut parts.glow,
+        ] {
+            geometry.stand_away(gap);
+        }
+    }
+
     /// The nearest road to `at`.
     pub fn near(&self, at: Vec2) -> Near {
         let mut near = Near {
@@ -535,6 +551,7 @@ pub fn cylinder(
     low: Color,
     high: Color,
 ) {
+    let sides = geometry.fewer(sides, wide.max(end));
     let axis = (to - from).normalize_or(Vec3::Y);
     let (u, v) = around(axis);
     let slope = (wide - end) / from.distance(to).max(1e-3);
@@ -603,6 +620,7 @@ pub fn pipe(geometry: &mut Geometry, points: &[Vec3], wide: f32, sides: usize, c
     if points.len() < 2 {
         return;
     }
+    let sides = geometry.fewer(sides, wide);
     let ring = |index: usize| {
         let axis = (points[(index + 1).min(points.len() - 1)] - points[index.saturating_sub(1)])
             .normalize_or(Vec3::X);
@@ -655,6 +673,8 @@ pub fn turned(
     sides: usize,
     paint: impl Fn(usize) -> Color,
 ) {
+    let widest = profile.iter().fold(0.0f32, |most, (r, _)| most.max(*r));
+    let sides = geometry.fewer(sides, widest);
     let slope = |index: usize| {
         let (a, b) = (
             profile[index.saturating_sub(1)],
@@ -689,7 +709,7 @@ pub fn turned(
 
 /// A half ball, or `share` of one, sitting at `foot`.
 pub fn dome(geometry: &mut Geometry, foot: Vec3, wide: f32, tall: f32, sides: usize, color: Color) {
-    let rings = (sides / 3).max(4);
+    let rings = (geometry.fewer(sides, wide) / 3).max(3);
     let profile: Vec<(f32, f32)> = (0..=rings)
         .map(|ring| {
             let angle = PI / 2.0 * ring as f32 / rings as f32;
@@ -701,25 +721,24 @@ pub fn dome(geometry: &mut Geometry, foot: Vec3, wide: f32, tall: f32, sides: us
 
 /// A boulder: a ball pushed about, flat-faced, darker underneath.
 pub fn boulder(geometry: &mut Geometry, at: Vec3, size: Vec3, dice: &mut Dice, color: Color) {
-    const RINGS: usize = 6;
-    const SIDES: usize = 9;
+    let (rings, turns) = (geometry.fewer(6, size.x), geometry.fewer(9, size.x));
     let shift = Vec2::new(dice.range(0.0, 900.0), dice.range(0.0, 900.0));
     let place = |ring: usize, side: usize| {
         let (up, turn) = (
-            PI * (ring as f32 / RINGS as f32 - 0.5),
-            TAU * (side % SIDES) as f32 / SIDES as f32,
+            PI * (ring as f32 / rings as f32 - 0.5),
+            TAU * (side % turns) as f32 / turns as f32,
         );
         let out = Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin());
-        let push = if ring == 0 || ring == RINGS {
+        let push = if ring == 0 || ring == rings {
             1.0
         } else {
-            1.0 + 0.42 * noise(shift + Vec2::new(ring as f32 * 1.31, (side % SIDES) as f32 * 1.73))
+            1.0 + 0.42 * noise(shift + Vec2::new(ring as f32 * 1.31, (side % turns) as f32 * 1.73))
         };
         at + out * push * size
     };
-    for ring in 0..RINGS {
-        let tone = |ring: usize| shade(color, 0.55 + 0.5 * ring as f32 / RINGS as f32);
-        for side in 0..SIDES {
+    for ring in 0..rings {
+        let tone = |ring: usize| shade(color, 0.55 + 0.5 * ring as f32 / rings as f32);
+        for side in 0..turns {
             let (mut corners, mut tones) = (
                 [
                     place(ring, side),
@@ -790,6 +809,7 @@ pub fn lattice(
         from.lerp(to, share) + (u * a + v * b) * wide.lerp(end, share)
     };
     let world = Frame::new(Vec3::ZERO, Vec3::X, Vec3::Z);
+    let bay = bay / geometry.detail(wide.max(end));
     let bays = (from.distance(to) / bay).round().max(1.0) as usize;
     for index in 0..4 {
         geometry.bar(&world, corner(0.0, index), corner(1.0, index), bar, color);
@@ -953,6 +973,18 @@ pub fn bough(
     let end = from + out * long - Vec3::Y * droop;
     let up = |tilt: f32| (Vec3::Y + out * 0.55 + side * tilt).normalize();
     let half = wide / 2.0;
+    if leaves.detail(wide * 2.0) < 0.6 {
+        // Seen from afar, its two halves are flat.
+        for turn in [-1.0f32, 1.0] {
+            let edge = elbow + side * turn * half;
+            leaves.facet(
+                [from, edge, end, end],
+                [up(0.0), up(turn * 0.8), up(0.0), up(0.0)],
+                [deep, blend(deep, tip, 0.5), tip, tip],
+            );
+        }
+        return;
+    }
     let ridge = Vec3::Y * wide * 0.16;
     for turn in [-1.0f32, 1.0] {
         let edge = elbow + side * turn * half - ridge;
@@ -981,6 +1013,10 @@ pub fn conifer(parts: &mut Parts, at: Vec3, tall: f32, kind: &Conifer, dice: &mu
         deep,
         tip,
     } = *kind;
+    let (tiers, boughs) = (
+        parts.leaves.fewer(tiers, wide * 1.5).max(3),
+        parts.leaves.fewer(boughs, wide * 1.5),
+    );
     let foot = shade(bark, 0.55);
     turned(
         &mut parts.wild,
@@ -1026,7 +1062,7 @@ pub fn conifer(parts: &mut Parts, at: Vec3, tall: f32, kind: &Conifer, dice: &mu
 
 /// A tuft of fronds on the ground.
 pub fn fern(parts: &mut Parts, at: Vec3, size: f32, dice: &mut Dice, deep: Color, tip: Color) {
-    let count = 7 + dice.below(4);
+    let count = parts.leaves.fewer(7 + dice.below(4), size);
     let turn = dice.range(0.0, TAU);
     for index in 0..count {
         let angle = turn + TAU * index as f32 / count as f32 + dice.range(-0.2, 0.2);
@@ -1094,6 +1130,7 @@ pub fn horn(
     sides: usize,
     paint: impl Fn(f32) -> Color,
 ) {
+    let sides = geometry.fewer(sides, (wide)(0.0).max((wide)(0.5)));
     let last = points.len() - 1;
     let ring = |index: usize| -> Vec<(Vec3, Vec3)> {
         let axis =
@@ -1138,6 +1175,7 @@ pub fn horn(
 
 /// A sphere or an egg of `size` in each way, smooth.
 pub fn egg(geometry: &mut Geometry, at: Vec3, size: Vec3, sides: usize, low: Color, high: Color) {
+    let sides = geometry.fewer(sides, size.x).max(6);
     let rings = sides / 2;
     let place = |ring: usize, side: usize| {
         let up = PI * (ring as f32 / rings as f32 - 0.5);

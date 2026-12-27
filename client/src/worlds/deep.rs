@@ -59,6 +59,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
     let mut dice = Dice::new(0xABE5);
     tube(site);
     for place in site.places(0xD0E5, 175.0, 40.0, 260.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at);
         let wide = (place.gap * 0.6).clamp(20.0, 54.0) * dice.range(0.7, 1.0);
         habitat(
@@ -69,6 +70,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
             &mut dice,
         );
     }
+    site.stand_away(0.0);
     // The reefs, thick near the road.
     let corals = [
         Color::srgb(0.92, 0.46, 0.38),
@@ -78,6 +80,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
         Color::srgb(0.84, 0.4, 0.58),
     ];
     for place in site.places(0xC0AA, 15.0, 5.0, 72.0) {
+        site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, site.floor(place.at) - 0.4, place.at.y);
         let paint = corals[dice.below(corals.len())];
         match dice.below(9) {
@@ -142,8 +145,10 @@ pub fn abyss(site: &mut Site) -> Surfaces {
             _ => {}
         }
     }
+    site.stand_away(0.0);
     // Pillars of rock, some with a vent smoking light.
     for place in site.places(0x9171, 120.0, 34.0, 400.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at);
         let at = Vec3::new(place.at.x, floor, place.at.y);
         let (wide, tall) = (dice.range(7.0, 15.0), dice.range(36.0, 100.0));
@@ -173,6 +178,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     for place in site.places(0x1E11, 78.0, -30.0, 210.0) {
         if dice.below(3) == 0 {
             continue;
@@ -183,15 +189,18 @@ pub fn abyss(site: &mut Site) -> Surfaces {
     let mut swimmers = site.places(0x3A1E, 420.0, -60.0, 240.0);
     swimmers.truncate(7);
     for place in swimmers {
+        site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, place.road + dice.range(52.0, 84.0), place.at.y);
         whale(site, at, dice.range(0.0, TAU), dice.range(0.8, 1.3));
     }
+    site.stand_away(0.0);
     for place in site.places(0x5B, 360.0, 30.0, 170.0) {
         let at = Vec3::new(place.at.x, place.road + dice.range(6.0, 30.0), place.at.y);
         submarine(site, at, dice.range(0.0, TAU), &mut dice);
     }
     // The day, coming down in shafts.
     for place in site.places(0x5AF7, 110.0, -60.0, 260.0) {
+        site.stand_away(place.gap);
         let top = Vec3::new(place.at.x, place.road + 170.0, place.at.y);
         let light = shade(Color::srgb(0.4, 0.8, 0.9), dice.range(0.05, 0.13));
         cone(
@@ -203,6 +212,7 @@ pub fn abyss(site: &mut Site) -> Surfaces {
             light,
         );
     }
+    site.stand_away(0.0);
     Surfaces {
         road_finish: Vec3::new(0.3, 0.8, 0.16),
         grain: 1.3,
@@ -412,7 +422,7 @@ fn branch(
     let low = shade(paint, 0.35 + 0.16 * (3 - forks) as f32);
     let high = shade(paint, 0.55 + 0.18 * (3 - forks) as f32);
     cylinder(geometry, from, to, wide, wide * 0.68, 6, low, high);
-    if forks == 0 {
+    if forks == 0 || (forks == 1 && geometry.detail(2.5) < 0.75) {
         return;
     }
     for _ in 0..2 + dice.below(2) {

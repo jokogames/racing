@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn every_world_keeps_to_its_triangles() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../server/data/tracks");
-        let mut worlds = 0;
+        let (mut worlds, mut heavy) = (0, Vec::new());
         for file in std::fs::read_dir(folder).unwrap() {
             let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
             let description: racing_sim::track::TrackDescription = ron::from_str(&text).unwrap();
@@ -359,8 +359,11 @@ mod tests {
             .map(Geometry::triangles);
             let all: usize = counts.iter().sum();
             println!("{:10} {all:8} {counts:?}", description.name);
-            assert!(all < 750_000, "{} has {all} triangles", description.name);
+            if all >= 750_000 {
+                heavy.push((description.name, all));
+            }
         }
+        assert!(heavy.is_empty(), "too many triangles: {heavy:?}");
         assert_eq!(worlds, 12);
     }
 }

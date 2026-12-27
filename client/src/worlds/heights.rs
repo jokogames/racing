@@ -31,6 +31,7 @@ pub fn orbit(site: &mut Site) -> Surfaces {
     wheel(site);
     let mut dice = Dice::new(0x0B17);
     for place in site.places(0x501A, 250.0, 90.0, 420.0) {
+        site.stand_away(place.gap);
         let turn = dice.range(0.0, TAU);
         let height = place.road + dice.range(-70.0, 60.0);
         let at = Vec3::new(place.at.x, height, place.at.y);
@@ -41,8 +42,10 @@ pub fn orbit(site: &mut Site) -> Surfaces {
             _ => ship(site, at, turn, dice.range(0.8, 1.6), &mut dice),
         }
     }
+    site.stand_away(0.0);
     // Rocks drifting far off, and a few not so far.
     for place in site.places(0xA57E, 260.0, 260.0, 1200.0) {
+        site.stand_away(place.gap);
         if dice.below(3) > 0 {
             continue;
         }
@@ -60,6 +63,7 @@ pub fn orbit(site: &mut Site) -> Surfaces {
         let tone = blend(SLATE, Color::srgb(0.34, 0.3, 0.3), dice.range(0.0, 1.0));
         boulder(&mut site.parts.wild, at, stretch * size, &mut dice, tone);
     }
+    site.stand_away(0.0);
     Surfaces {
         road: RoadKind::Smooth,
         road_finish: Vec3::new(0.24, 1.0, 0.1),
@@ -649,6 +653,7 @@ pub fn ice(site: &mut Site) -> Surfaces {
     let mut dice = Dice::new(0x1CE);
     // Cracks run across the ice, white where they closed again.
     for place in site.places(0xC4AC, 90.0, -80.0, 700.0) {
+        site.stand_away(place.gap);
         let mut heading = dice.range(0.0, TAU);
         let mut at = place.at;
         for _ in 0..9 {
@@ -669,8 +674,10 @@ pub fn ice(site: &mut Site) -> Surfaces {
             at = next;
         }
     }
+    site.stand_away(0.0);
     // Slabs pushed up where two floes met, snow behind them.
     for place in site.places(0x51AB, 34.0, 6.0, 420.0) {
+        site.stand_away(place.gap);
         if noise(place.at / 120.0).abs() > 0.2 {
             continue;
         }
@@ -704,8 +711,10 @@ pub fn ice(site: &mut Site) -> Surfaces {
             snow,
         );
     }
+    site.stand_away(0.0);
     // Icebergs, the great ones far from the road.
     for place in site.places(0xBE46, 105.0, 16.0, 900.0) {
+        site.stand_away(place.gap);
         if dice.below(5) < 2 {
             continue;
         }
@@ -746,6 +755,7 @@ pub fn ice(site: &mut Site) -> Surfaces {
             snow,
         );
     }
+    site.stand_away(0.0);
     // Tusks of ice meeting over the road, lit from inside.
     for distance in site.along(430.0, 180.0) {
         let light = shade(zone_neon(site.track, distance), 0.9);
@@ -788,6 +798,7 @@ pub fn ice(site: &mut Site) -> Surfaces {
     }
     // The station.
     for place in site.places(0x57A7, 330.0, 34.0, 170.0) {
+        site.stand_away(place.gap);
         let turn = dice.range(0.0, TAU);
         let deck = level + 9.0;
         for hut in 0..4 {
@@ -866,6 +877,7 @@ pub fn ice(site: &mut Site) -> Surfaces {
             }
         }
     }
+    site.stand_away(0.0);
     let mut berths = site.places(0x5819, 240.0, 90.0, 260.0);
     berths.truncate(3);
     for place in berths {
@@ -938,6 +950,7 @@ pub fn sky(site: &mut Site) -> Surfaces {
     let cloud = Color::srgb(0.8, 0.8, 0.87);
     site.water(level, cloud);
     for place in site.places(0xC10D, 105.0, -200.0, 900.0) {
+        site.stand_away(place.gap);
         let size = dice.range(40.0, 105.0);
         let high = size * dice.range(0.24, 0.5);
         let at = Vec3::new(place.at.x, level - high * 0.25, place.at.y);
@@ -954,6 +967,7 @@ pub fn sky(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     // A viaduct of slender piers, an arch from one to the next.
     site.columns(56.0, 3.0, |_, _| level - 8.0, marble);
     viaduct(site, marble);
@@ -964,6 +978,7 @@ pub fn sky(site: &mut Site) -> Surfaces {
         .into_iter()
         .enumerate()
     {
+        site.stand_away(place.gap);
         if dice.below(8) == 0 {
             continue;
         }
@@ -982,10 +997,13 @@ pub fn sky(site: &mut Site) -> Surfaces {
             marble,
         );
     }
+    site.stand_away(0.0);
     for place in site.places(0xBA11, 240.0, 40.0, 420.0) {
+        site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, place.road + dice.range(24.0, 105.0), place.at.y);
         balloon(site, at, dice.range(9.0, 17.0), &mut dice);
     }
+    site.stand_away(0.0);
     Surfaces {
         road_finish: Vec3::new(0.32, 0.8, 0.1),
         grain: 1.2,

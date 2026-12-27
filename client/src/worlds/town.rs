@@ -51,6 +51,7 @@ pub fn city(site: &mut Site) -> Surfaces {
             if half < 7.0 {
                 continue;
             }
+            site.stand_away(near.gap);
             let at = Vec3::new(middle.x, ground, middle.y);
             let frame = standing(at, 0.0);
             // A raised pavement under every block.
@@ -75,11 +76,12 @@ pub fn city(site: &mut Site) -> Surfaces {
                 half,
                 tall,
                 walls[dice.below(walls.len())],
-                near.gap < 170.0,
+                near.gap < 120.0,
                 &mut dice,
             );
         }
     }
+    site.stand_away(0.0);
     for distance in site.along(690.0, 380.0) {
         skybridge(site, distance, &mut dice);
     }
@@ -90,6 +92,7 @@ pub fn city(site: &mut Site) -> Surfaces {
     monorail(site, ground);
     // Trees between the road and the pavements.
     for place in site.places(0x72EE, 21.0, 4.0, 7.5) {
+        site.stand_away(place.gap);
         let kind = Conifer {
             trunk: 0.32,
             bare: 0.34,
@@ -109,8 +112,10 @@ pub fn city(site: &mut Site) -> Surfaces {
             &mut dice,
         );
     }
+    site.stand_away(0.0);
     // What flies between the towers, in lanes.
     for place in site.places(0xF1E5, 62.0, -60.0, 330.0) {
+        site.stand_away(place.gap);
         let lane = (dice.below(3) as f32) * 24.0;
         let at = Vec3::new(place.at.x, place.road + 58.0 + lane, place.at.y);
         let turn = if dice.below(2) == 0 { 0.0 } else { PI / 2.0 };
@@ -135,6 +140,7 @@ pub fn city(site: &mut Site) -> Surfaces {
             RED_LIGHT,
         );
     }
+    site.stand_away(0.0);
     super::sea::skyline(site, 900.0, ground, 260.0, &mut dice);
     Surfaces {
         road_finish: Vec3::new(0.12, 1.0, 0.42),
@@ -552,6 +558,7 @@ pub fn forge(site: &mut Site) -> Surfaces {
         }
     }
     for place in site.places(0xF0B6, 96.0, 24.0, 300.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at).max(level - 6.0);
         let at = Vec3::new(place.at.x, floor, place.at.y);
         match dice.below(8) {
@@ -597,6 +604,7 @@ pub fn forge(site: &mut Site) -> Surfaces {
             }
         }
     }
+    site.stand_away(0.0);
     ducts(site, iron, fire);
     volcano(site, level, basalt, fire);
     Surfaces {

@@ -78,6 +78,7 @@ pub fn forest(site: &mut Site) -> Surfaces {
     // The giants, those near the road with every bough, the far ones simpler.
     let mut giants: Vec<(Vec3, f32, f32)> = Vec::new();
     for place in site.places(0x5E40, 50.0, 13.0, 330.0) {
+        site.stand_away(place.gap);
         let foot = Vec3::new(place.at.x, site.floor(place.at) - 1.0, place.at.y);
         if foot.y < water {
             continue;
@@ -110,8 +111,10 @@ pub fn forest(site: &mut Site) -> Surfaces {
             giants.push((foot, trunk, tall));
         }
     }
+    site.stand_away(0.0);
     tree_houses(site, &giants, &mut dice);
     for place in site.places(0xFE21, 13.0, 4.0, 46.0) {
+        site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, site.floor(place.at), place.at.y);
         if at.y < water {
             continue;
@@ -142,10 +145,12 @@ pub fn forest(site: &mut Site) -> Surfaces {
             }
         }
     }
+    site.stand_away(0.0);
     fallen(site, bark, &mut dice);
     // The sun coming down between the crowns.
     let sun = site.look.sun.normalize();
     for place in site.places(0x5A95, 120.0, -40.0, 60.0) {
+        site.stand_away(place.gap);
         if dice.below(3) > 0 {
             continue;
         }
@@ -160,6 +165,7 @@ pub fn forest(site: &mut Site) -> Surfaces {
             light,
         );
     }
+    site.stand_away(0.0);
     Surfaces {
         grain: 1.3,
         cover: Color::srgb(0.17, 0.29, 0.19),
@@ -432,6 +438,7 @@ pub fn canyon(site: &mut Site) -> Surfaces {
     }
     // Needles and blocks.
     for place in site.places(0x9EED, 64.0, 24.0, 300.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at);
         let at = Vec3::new(place.at.x, floor, place.at.y);
         if floor < water + 1.0 {
@@ -467,6 +474,7 @@ pub fn canyon(site: &mut Site) -> Surfaces {
             _ => {}
         }
     }
+    site.stand_away(0.0);
     dwellings(site, &mut dice);
     masts(site, 520.0, 46.0, &mut dice);
     Surfaces {
@@ -522,6 +530,7 @@ fn needle(
 fn dwellings(site: &mut Site, dice: &mut Dice) {
     let clay = Color::srgb(0.7, 0.5, 0.4);
     for place in site.places(0xD3E1, 150.0, 40.0, 130.0) {
+        site.stand_away(place.gap);
         if dice.below(3) > 0 {
             continue;
         }
@@ -541,6 +550,7 @@ fn dwellings(site: &mut Site, dice: &mut Dice) {
             tower(&mut site.parts, &frame, half, tall, clay, shade(clay, 1.2));
         }
     }
+    site.stand_away(0.0);
 }
 
 /// Wind turbines, three blades each.
@@ -610,9 +620,11 @@ pub fn turbine(site: &mut Site, foot: Vec3, tall: f32, turn: f32, dice: &mut Dic
 /// Turbines on the high ground, one to every `apart` meters.
 fn masts(site: &mut Site, apart: f32, tall: f32, dice: &mut Dice) {
     for place in site.places(0x711B, apart, 90.0, 420.0) {
+        site.stand_away(place.gap);
         let foot = Vec3::new(place.at.x, site.floor(place.at), place.at.y);
         turbine(site, foot, tall * dice.range(1.4, 2.2), 0.8, dice);
     }
+    site.stand_away(0.0);
 }
 
 fn snowy_pine() -> Conifer {
@@ -671,6 +683,7 @@ pub fn summit(site: &mut Site) -> Surfaces {
     site.lamps(96.0, 8.0, Color::srgb(0.16, 0.18, 0.24), LAMP);
     let mut dice = Dice::new(0x5A07);
     for place in site.places(0x91E5, 25.0, 9.0, 210.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at);
         let steep = (site.floor(place.at + Vec2::X * 8.0) - floor).abs()
             + (site.floor(place.at + Vec2::Y * 8.0) - floor).abs();
@@ -698,6 +711,7 @@ pub fn summit(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     for place in site.places(0xC4A1, 120.0, 22.0, 110.0) {
         if dice.below(2) == 0 {
             chalet(site, place.at, dice.range(0.0, TAU), &mut dice);
@@ -1033,6 +1047,7 @@ pub fn dam(site: &mut Site) -> Surfaces {
         ..snowy_pine()
     };
     for place in site.places(0x91E, 30.0, 10.0, 260.0) {
+        site.stand_away(place.gap);
         let floor = site.floor(place.at);
         if floor < water + 1.0 || place.at.x < wall_x + 90.0 {
             continue;
@@ -1060,10 +1075,12 @@ pub fn dam(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     pylons(site);
     penstocks(site);
     // Turbine halls down in the valley.
     for place in site.places(0x4A11, 260.0, 40.0, 150.0) {
+        site.stand_away(place.gap);
         let turn = dice.range(0.0, TAU);
         let frame = standing(
             Vec3::new(place.at.x, site.floor(place.at), place.at.y),
@@ -1089,6 +1106,7 @@ pub fn dam(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     banners(site, 900.0, 420.0);
     Surfaces {
         road_finish: Vec3::new(0.3, 0.95, 0.16),

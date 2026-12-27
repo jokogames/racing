@@ -52,7 +52,7 @@ pub fn harbor(site: &mut Site) -> Surfaces {
         let middle = min + (Vec2::new(column as f32, row as f32) + 0.5) * CELL;
         let gap = site.near(middle).gap;
         gap > 46.0
-            && gap < 300.0
+            && gap < 270.0
             && noise(Vec2::new(column as f32, row as f32) * 0.31 + 7.7) > -0.12
     };
     let mut berths: Vec<(Vec2, f32)> = Vec::new();
@@ -62,6 +62,7 @@ pub fn harbor(site: &mut Site) -> Surfaces {
                 continue;
             }
             let middle = min + (Vec2::new(column as f32, row as f32) + 0.5) * CELL;
+            site.stand_away(site.near(middle).gap);
             let frame = standing(Vec3::new(middle.x, quay, middle.y), 0.0);
             let half = CELL / 2.0;
             let parts = &mut site.parts;
@@ -119,6 +120,7 @@ pub fn harbor(site: &mut Site) -> Surfaces {
             stacks(site, &frame, half, &mut dice);
         }
     }
+    site.stand_away(0.0);
     let mut moored: Vec<Vec2> = Vec::new();
     for (at, turn) in berths {
         let clear = [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().all(|share| {
@@ -137,6 +139,7 @@ pub fn harbor(site: &mut Site) -> Surfaces {
     }
     // Boats and buoys in the open basins.
     for place in site.places(0xB0A7, 95.0, 14.0, 520.0) {
+        site.stand_away(place.gap);
         let cell = ((place.at - min) / CELL).floor();
         if solid(site, cell.x as i32, cell.y as i32) || dice.below(3) == 0 {
             continue;
@@ -154,6 +157,7 @@ pub fn harbor(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     for distance in site.along(560.0, 330.0) {
         let light = shade(zone_neon(site.track, distance), 1.8);
         portal(site, distance, ORANGE, STEEL, light);
@@ -247,7 +251,7 @@ fn stacks(site: &mut Site, frame: &Frame, half: f32, dice: &mut Dice) {
                     0.0,
                     -half + 7.0 + row as f32 * 22.0 + lane as f32 * (WIDE + 0.2),
                 );
-                let most = if gap < 90.0 { 4 } else { 6 };
+                let most = if gap < 90.0 { 4 } else { 5 };
                 for level in 0..dice.below(most) {
                     let from = base + Vec3::Y * level as f32 * TALL;
                     container(
@@ -266,6 +270,10 @@ fn stacks(site: &mut Site, frame: &Frame, half: f32, dice: &mut Dice) {
 fn container(site: &mut Site, frame: &Frame, from: Vec3, size: Vec3, paint: Color) {
     let made = &mut site.parts.made;
     made.block(frame, from, from + size, shade(paint, 0.85));
+    if made.detail(2.0) < 0.5 {
+        // Its rails are thinner than a line from there.
+        return;
+    }
     for rail in [0.0, size.y - 0.26] {
         made.block(
             frame,
@@ -803,6 +811,7 @@ pub fn storm(site: &mut Site) -> Surfaces {
         .into_iter()
         .enumerate()
     {
+        site.stand_away(place.gap);
         let at = Vec3::new(place.at.x, level, place.at.y);
         if index % 4 == 3 {
             vessel(site, at, dice.range(0.0, TAU), 0.8, &mut dice);
@@ -817,8 +826,10 @@ pub fn storm(site: &mut Site) -> Surfaces {
             );
         }
     }
+    site.stand_away(0.0);
     // Turbines in rows, out where the sea is deep.
     for place in site.places(0x7B1E, 270.0, 130.0, 1000.0) {
+        site.stand_away(place.gap);
         if dice.below(5) < 2 {
             continue;
         }
@@ -835,6 +846,7 @@ pub fn storm(site: &mut Site) -> Surfaces {
         );
         turbine(site, foot, dice.range(95.0, 135.0), 2.3, &mut dice);
     }
+    site.stand_away(0.0);
     for place in site.places(0xB0A8, 120.0, 12.0, 400.0) {
         if dice.below(3) == 0 {
             buoy(site, Vec3::new(place.at.x, level, place.at.y), &mut dice);

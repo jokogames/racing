@@ -1069,12 +1069,28 @@ mod tests {
     #[test]
     fn the_barriers_stand_where_a_car_is_held() {
         let track = bunny();
-        let mut hall = Hall::default();
-        barriers(&mut hall, &track);
+        let (mut road, mut plain) = (Geometry::default(), Geometry::default());
+        let (mut neon, mut glow) = (Geometry::default(), Geometry::default());
+        let mut onto = Onto {
+            road: &mut road,
+            plain: &mut plain,
+            neon: &mut neon,
+            glow: &mut glow,
+        };
+        let paint = Paint {
+            road: ROAD,
+            faint: FAINT,
+            barrier: ORANGE,
+            stripe: WHITE,
+            edge: WHITE,
+            dark: DARK,
+            plates: 0.0,
+        };
+        course::barriers(&mut onto, &track, &paint);
         let point = track.point_at(1000.0);
         let edge = world::position(beside(point, point.half_width), point.height);
         let (mut nearest, mut top) = (f32::MAX, f32::MIN);
-        for corner in hall.plain.positions() {
+        for corner in plain.positions() {
             let flat = (corner - edge).with_y(0.0);
             // Those of the left barrier about this place.
             if flat.length() < 30.0 {
