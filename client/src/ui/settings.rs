@@ -102,11 +102,12 @@ impl Tab {
     }
 
     /// The tabs there are here. The server is not offered on a phone, whose page already came from
-    /// its server, nor over a race, which changing it would end.
+    /// its server, nor over a race, which changing it would end, nor to a player alone, who has none.
     fn offered(touchscreen: Touchscreen, screen: Screen) -> impl Iterator<Item = Tab> {
-        Self::ALL
-            .into_iter()
-            .filter(move |tab| *tab != Tab::Server || !touchscreen.0 && screen == Screen::Login)
+        Self::ALL.into_iter().filter(move |tab| {
+            *tab != Tab::Server
+                || !cfg!(feature = "solo") && !touchscreen.0 && screen == Screen::Login
+        })
     }
 
     /// The tab `step` further among those offered, wrapping round.

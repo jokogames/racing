@@ -27,6 +27,8 @@ const SLOT: &str = "preferences.ron";
 pub const DEFAULT_LAPS: u8 = 2;
 pub const DEFAULT_MIN_PLAYERS: u8 = 2;
 pub const DEFAULT_MAX_PLAYERS: u8 = 8;
+/// None on a server, where players come; a player alone wants somebody to race.
+pub const DEFAULT_BOTS: u8 = if cfg!(feature = "solo") { 5 } else { 0 };
 /// The track offered first, when the server has it.
 pub const DEFAULT_TRACK: &str = "marina";
 
@@ -213,7 +215,7 @@ impl Default for LobbyPreferences {
             laps: DEFAULT_LAPS,
             min_players: DEFAULT_MIN_PLAYERS,
             max_players: DEFAULT_MAX_PLAYERS,
-            bots: 0,
+            bots: DEFAULT_BOTS,
         }
     }
 }

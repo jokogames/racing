@@ -50,6 +50,10 @@ impl Plugin for CreateLobbyPlugin {
     }
 }
 
+/// Played alone, the dialog is the whole screen: a circuit, laps and rivals, with no lobby to name
+/// nor places to offer.
+const SOLO: bool = cfg!(feature = "solo");
+
 #[derive(Resource, Default)]
 pub struct CreateDialog {
     pub open: bool,
@@ -105,6 +109,9 @@ enum TrackPreview {
     Length,
 }
 
+/// What the button that makes the race says.
+const CONFIRM: &str = if SOLO { "RACE" } else { "CREATE LOBBY" };
+
 #[derive(Component)]
 struct ConfirmButton;
 
@@ -112,7 +119,7 @@ struct ConfirmButton;
 struct DialogNotice;
 
 fn open_scripted(mut script: ResMut<Script>, mut dialog: ResMut<CreateDialog>) {
-    if std::mem::take(&mut script.create_dialog) {
+    if std::mem::take(&mut script.create_dialog) || SOLO {
         dialog.open = true;
     }
 }
@@ -131,6 +138,7 @@ fn show_dialog(
     preferences: Res<StoredPreferences>,
     touchscreen: Res<Touchscreen>,
     mut focus: ResMut<InputFocus>,
+    mut next: ResMut<NextState<Screen>>,
 ) {
     match (dialog.open, roots.single()) {
         (true, Err(_)) => {
@@ -148,12 +156,16 @@ fn show_dialog(
         (false, Ok(root)) => {
             commands.entity(root).despawn();
             focus.clear();
+            if SOLO {
+                next.set(Screen::Login);
+            }
         }
         _ => {}
     }
 }
 
-/// Spawns the dialog and returns the name field, to focus, and the name it offered.
+/// Spawns the dialog and returns what to focus, the name field or the first row, and the name it
+/// offered.
 fn spawn_dialog(
     commands: &mut Commands,
     fonts: &Fonts,
@@ -205,7 +217,11 @@ fn spawn_dialog(
         .id();
     commands.entity(card).with_children(|card| {
         card.spawn((
-            Text::new(tr("CREATE A LOBBY")),
+            Text::new(tr(if SOLO {
+                "CHOOSE A RACE"
+            } else {
+                "CREATE A LOBBY"
+            })),
             fonts.display(pick(40.0, 28.0)),
             TextColor(theme::TEXT),
             TextShadow {
@@ -217,6 +233,9 @@ fn spawn_dialog(
                 ..default()
             },
         ));
+        if SOLO {
+            return;
+        }
         card.spawn((
             Text::new(tr("NAME")),
             fonts.caption(13.5),
@@ -225,7 +244,16 @@ fn spawn_dialog(
         ));
     });
     commands.entity(card).add_child(field);
+    if SOLO {
+        commands.entity(field).insert(Node {
+            display: Display::None,
+            ..default()
+        });
+    }
     commands.entity(card).with_children(|card| {
+        if SOLO {
+            return;
+        }
         // A minimum height on a text itself inflates the panel around it: it goes on a box.
         card.spawn(Node {
             min_height: px(pick(18.0, 16.0)),
@@ -288,7 +316,11 @@ fn spawn_dialog(
         (
             Setting::Bots,
             "Bots",
-            "Cars the server drives. Each takes a place.",
+            if SOLO {
+                "Cars the game drives."
+            } else {
+                "Cars the server drives. Each takes a place."
+            },
             Stepper {
                 value: chosen.bots,
                 min: 0,
@@ -307,7 +339,12 @@ fn spawn_dialog(
             })
             .id()
     });
-    for (setting, label, help, stepper) in settings {
+    let mut first = None;
+    let places = |setting: Setting| matches!(setting, Setting::MinPlayers | Setting::MaxPlayers);
+    for (setting, label, help, stepper) in settings
+        .into_iter()
+        .filter(|(setting, ..)| !SOLO || !places(*setting))
+    {
         let initial = stepper.value;
         if let Some(numbers) = numbers.filter(|_| setting != Setting::Track) {
             let row = commands
@@ -375,6 +412,7 @@ fn spawn_dialog(
                 },
             ))
             .id();
+        first.get_or_insert(row);
         commands.entity(row).with_children(|row_content| {
             row_content.spawn((
                 Node {
@@ -480,10 +518,7 @@ fn spawn_dialog(
                 .spawn(button(fonts, ButtonKind::Secondary, "CANCEL"))
                 .observe(cancel);
             buttons
-                .spawn((
-                    ConfirmButton,
-                    button(fonts, ButtonKind::Primary, "CREATE LOBBY"),
-                ))
+                .spawn((ConfirmButton, button(fonts, ButtonKind::Primary, CONFIRM)))
                 .observe(confirm);
         });
     });
@@ -519,9 +554,11 @@ fn spawn_dialog(
                     TextColor(theme::TEXT),
                 ));
                 panel.spawn((
-                    Text::new(tr(
-                        "This lobby's car, against the server's. 100 % changes nothing.",
-                    )),
+                    Text::new(tr(if SOLO {
+                        "Your race's cars, against the game's own. 100 % changes nothing."
+                    } else {
+                        "This lobby's car, against the server's. 100 % changes nothing."
+                    })),
                     fonts.text(12.5, 400),
                     TextColor(theme::TEXT_FAINT),
                     Node {
@@ -623,12 +660,13 @@ fn spawn_dialog(
                 children![
                     hint(fonts, "↑ ↓", "D-pad", "Choose"),
                     hint(fonts, "← →", "D-pad", "Change"),
-                    hint(fonts, "Enter", "A", "Create"),
+                    hint(fonts, "Enter", "A", if SOLO { "Race" } else { "Create" }),
                     hint(fonts, "Esc", "B", "Cancel"),
                 ],
             ));
         });
-    (field, offered_name)
+    let focused = if SOLO { first.unwrap_or(field) } else { field };
+    (focused, offered_name)
 }
 
 /// Each handling number's share, written as a percentage, lit when it is not the server's.
@@ -819,7 +857,7 @@ fn update_dialog(
     let label = tr(if dialog.creating {
         "CREATING…"
     } else {
-        "CREATE LOBBY"
+        CONFIRM
     });
     for (button, children, disabled) in &confirm_buttons {
         for child in children {
@@ -873,8 +911,8 @@ fn confirm(
     let (Some(track), Some(laps), Some(min_players), Some(max_players), Some(bots)) = (
         value(Setting::Track),
         value(Setting::Laps),
-        value(Setting::MinPlayers),
-        value(Setting::MaxPlayers),
+        value(Setting::MinPlayers).or(SOLO.then_some(1)),
+        value(Setting::MaxPlayers).or(SOLO.then_some(MAX_LOBBY_PLAYERS)),
         value(Setting::Bots),
     ) else {
         return;

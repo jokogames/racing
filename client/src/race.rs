@@ -680,6 +680,9 @@ impl SnapshotBuffer {
     pub fn push(&mut self, snapshot: Snapshot, received_at: f64) {
         let offset = received_at - server_time(snapshot.tick);
         self.clock_offset = Some(match self.clock_offset {
+            // The race is in the game itself: nothing delays a snapshot, each comes with the
+            // moment of its tick, and a race that waited (a hidden page) is followed at once.
+            _ if cfg!(feature = "solo") => offset,
             // Later than expected: probably a delayed snapshot, follow slowly.
             Some(current) if offset > current => current + (offset - current) * CLOCK_CATCH_UP,
             // A little earlier: follow it, quicker but not at once, or every car on screen jumps

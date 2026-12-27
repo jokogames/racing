@@ -106,6 +106,7 @@ mod platform {
             })
         }
 
+        #[cfg_attr(feature = "solo", allow(dead_code))]
         pub fn load_or_create(&self) -> Result<SigningKey> {
             let storage = storage()?;
             let stored = storage
@@ -158,6 +159,7 @@ mod platform {
         bytes.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
+    #[cfg_attr(feature = "solo", allow(dead_code))]
     fn decode_hex(hex: &str) -> Option<[u8; 32]> {
         let bytes: Vec<u8> = (0..hex.len())
             .step_by(2)

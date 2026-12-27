@@ -10,17 +10,22 @@
 //! the previous ladder rather than half of one.
 
 use std::collections::HashMap;
+#[cfg(feature = "online")]
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "online")]
+use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use racing_protocol::auth::PublicKey;
 use racing_protocol::ranked::{LeaderboardEntry, PLACEMENT_GAMES, RankedProfile};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
-use tracing::{error, info, warn};
+#[cfg(feature = "online")]
+use tracing::warn;
+use tracing::{error, info};
 
-use crate::session::PlayerId;
+use crate::player::PlayerId;
 
 /// Where every player starts.
 pub const STARTING_RATING: i32 = 1000;
@@ -104,6 +109,7 @@ impl Ratings {
         }
     }
 
+    #[cfg(feature = "online")]
     /// Reads the ladder from `path`, and keeps it there from now on. No file is an empty ladder. A
     /// file that cannot be understood is moved aside rather than overwritten: the game stays up
     /// with a new ladder, and the old one can still be repaired by hand.
@@ -247,6 +253,7 @@ fn ladder_key(record: &Record) -> (i32, std::cmp::Reverse<u32>, &str) {
 /// Writes the file on a task of its own, so a slow disk never holds up the lobbies. Contents
 /// queued behind each other are superseded: only the latest is written. `what` names the file's
 /// contents in the log.
+#[cfg(feature = "online")]
 pub(crate) fn spawn_writer(path: PathBuf, what: &'static str) -> mpsc::UnboundedSender<String> {
     let (sender, mut receiver) = mpsc::unbounded_channel::<String>();
     tokio::spawn(async move {
@@ -287,7 +294,7 @@ pub(crate) fn player_id(text: &str) -> Option<PlayerId> {
     Some(PlayerId(key))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "online"))]
 mod tests {
     use super::*;
 

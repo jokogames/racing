@@ -58,6 +58,8 @@ Useful client options (`./run.ps1 -GameHelp` for all of them): `--guest` (or `--
 
 The client also runs in the browser (WebGL2). `./run.ps1 -Web` (`./run.sh --web`) builds it, starts the server and opens <http://localhost:8000/>; it needs Python and `wasm-bindgen` at the version of `Cargo.lock`. Settings go in the page address, for example `?guest`. Tools, deployment builds and `wasm-opt` are described in [docs/web.md](docs/web.md).
 
+**Played alone, without a server** (what itch.io gets): `./run.ps1 -Web -Solo` (`./run.sh --web --solo`). The client's `solo` feature puts the server's own rules in the page (`server/src/solo.rs`), with bots, the circuits and the car embedded, and keeps the player's experience in the browser.
+
 ## Documentation
 
 [`docs/`](docs/README.md) explains the technical decisions: the [architecture](docs/architecture.md),

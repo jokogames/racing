@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the latest GitHub release and the browser game that is online on the game's itch.io page.
+# Puts the latest GitHub release on the game's itch.io page.
 # The same script in every Joko Games project; itch.yml calls it and gives it its variables.
 #
 #   deploy/itch.sh look           is the page there? writes found= and published= for the workflow
@@ -10,9 +10,11 @@
 # builds go there, not the installers: itch.io's app installs and updates the game itself, and a game
 # that Velopack did not install looks for no update (client's update.rs), so the two never meet.
 #
+# The browser game there is the one played alone (CI's "Build web (solo)"), not the one of
+# jokogames.com/play, which plays on the server.
+#
 # Environment: TARGET (user/page), TITLE, APP (the game's binary), FILES (start of the release's file
-# names), PLAY_URL (the browser game online), WEB_SERVER (what `?server=` must say there);
-# BUTLER_API_KEY to look and push; GH_TOKEN and GH_REPO to stage.
+# names); BUTLER_API_KEY to look and push; GH_TOKEN and GH_REPO to stage.
 set -euo pipefail
 
 say() { [ -z "${GITHUB_OUTPUT:-}" ] || echo "$1" >> "$GITHUB_OUTPUT"; echo "$1"; }
@@ -50,7 +52,7 @@ stage() {
     version=${tag#v}
     echo "$version" > "$out/version"
     gh release download "$tag" --dir "$files" \
-        -p "$FILES-windows-x64.exe" -p "$FILES-linux-x64.tar.gz" -p "$FILES-macos-arm64.tar.gz" -p "$FILES-android.apk"
+        -p "$FILES-windows-x64.exe" -p "$FILES-linux-x64.tar.gz" -p "$FILES-macos-arm64.tar.gz" -p "$FILES-android.apk" -p "$FILES-web-solo.zip"
 
     mkdir "$out/windows" "$out/linux"
     mv "$files/$FILES-windows-x64.exe" "$out/windows/$TITLE.exe"
@@ -96,30 +98,12 @@ PLIST
         echo "::warning::$tag has no Android build: itch.io keeps the one it has, if any"
     fi
 
-    # The browser game exactly as it is online, so it always matches the server it plays on.
-    local web="$out/web" name
-    mkdir "$web"
-    curl -fsS "$PLAY_URL" -o "$web/index.html"
-    for name in "$APP.js" "${APP}_bg.wasm"; do
-        curl -fsS --compressed "$PLAY_URL$name" -o "$web/$name"
-    done
-    # The small files the page names beside itself (icons, manifest).
-    for name in $(grep -oE '(href|src)="[A-Za-z0-9._-]+"' "$web/index.html" | cut -d'"' -f2 | sort -u); do
-        curl -fsS "$PLAY_URL$name" -o "$web/$name"
-    done
-    # The site's shared script, for the pages that choose their language with it.
-    if grep -q 'src="/shared/joko.js"' "$web/index.html"; then
-        curl -fsS "$(cut -d/ -f1-3 <<< "$PLAY_URL")/shared/joko.js" -o "$web/joko.js"
-        sed -i 's#src="/shared/joko.js"#src="joko.js"#' "$web/index.html"
-    fi
-    # On itch.io the page is not beside the game's server: it is told where that is. (The page's
-    # address there already carries a version, `?v=`, which stays.)
-    sed -i "0,/<head>/s##<head>\n  <script>{ const at = new URL(location.href); at.searchParams.set(\"server\", \"$WEB_SERVER\"); history.replaceState(null, \"\", at); }</script>#" "$web/index.html"
-    sed -i '/href="\.\.\//d' "$web/index.html"
-    grep -q 'searchParams.set("server"' "$web/index.html" || { echo "::error::the page was not told its server"; exit 1; }
-    if grep -nE '(src|href)="/' "$web/index.html"; then
-        echo "::error::the browser game names files itch.io does not have"
-        exit 1
+    if [ -f "$files/$FILES-web-solo.zip" ]; then
+        mkdir "$out/web"
+        unzip -q "$files/$FILES-web-solo.zip" -d "$out/web"
+        [ -f "$out/web/index.html" ] || { echo "::error::the solo browser game has no page"; exit 1; }
+    else
+        echo "::warning::$tag has no solo browser game: itch.io keeps the one it has, if any"
     fi
     rm -rf "$files"
     du -ah "$out"

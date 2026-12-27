@@ -4,18 +4,30 @@ version = "1.0.0-rc.83"
 edition = "2024"
 license = "Unlicense"
 
+# `online`: the server's program. Without it, the crate is the races and `solo`, which the game
+# played alone holds, in a browser too.
+[features]
+default = ["online"]
+online = ["dep:argon2", "dep:axum", "dep:clap", "dep:racing-logger", "tokio/fs", "tokio/io-util", "tokio/net", "tokio/process", "tokio/rt-multi-thread", "tokio/signal", "tokio/time"]
+
+[[bin]]
+name = "racing-server"
+path = "src/main.rs"
+required-features = ["online"]
+
 [dependencies]
 anyhow.workspace = true
-axum = { version = "0.8.9", features = ["ws"] }
-clap = { version = "4.6.7", features = ["derive"] }
-racing-logger.workspace = true
+argon2 = { version = "0.6.0", optional = true }
+axum = { version = "0.8.9", features = ["ws"], optional = true }
+bytes = "1.12"
+clap = { version = "4.6.7", features = ["derive"], optional = true }
+racing-logger = { workspace = true, optional = true }
 racing-protocol.workspace = true
 racing-sim.workspace = true
 ron.workspace = true
 serde.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 tracing.workspace = true
-argon2 = "0.6.0"
 
 [dev-dependencies]
 futures-util = "0.3.34"

@@ -163,9 +163,36 @@ struct Status;
 #[derive(Component)]
 struct ServerLine;
 
+/// Whether the player's progress is kept here, when they play alone (feature `solo`).
+#[derive(SystemParam)]
+struct KeptHere<'w> {
+    #[cfg(feature = "solo")]
+    kept: Option<Res<'w, crate::net::Kept>>,
+    #[cfg(not(feature = "solo"))]
+    kept: std::marker::PhantomData<&'w ()>,
+}
+
+impl KeptHere<'_> {
+    fn get(&self) -> Option<bool> {
+        #[cfg(feature = "solo")]
+        return self.kept.as_ref().map(|kept| kept.0);
+        #[cfg(not(feature = "solo"))]
+        None
+    }
+}
+
 /// The server and protocol, for whoever is testing the game against another server; nothing on
 /// the default one, where a player has no use for it.
-fn server_line(network: &Network) -> String {
+fn server_line(network: &Network, kept: Option<bool>) -> String {
+    // Alone, there is no server: whether the player's progress outlives the page is what counts.
+    if let Some(kept) = kept {
+        let line = if kept {
+            "Solo: your progress is kept in this browser."
+        } else {
+            "Solo: this browser does not keep your progress."
+        };
+        return tr(line).to_owned();
+    }
     let default = crate::settings::server_url(&crate::settings::default_host());
     if default.as_deref() == Some(network.server()) {
         return String::new();
@@ -187,7 +214,6 @@ fn caption(fonts: &Fonts, text: &str) -> impl Bundle {
 fn spawn_login(
     mut commands: Commands,
     fonts: Res<Fonts>,
-    network: Res<Network>,
     connection: Res<Connection>,
     preferences: Res<StoredPreferences>,
     touchscreen: Res<Touchscreen>,
@@ -549,7 +575,12 @@ fn spawn_login(
                 let size = pick(21.0, 15.0);
                 let item =
                     |label: &'static str| button_of_size(&fonts, ButtonKind::Menu, tr(label), size);
-                list.spawn((ActionButton, item("LOBBIES")))
+                let races = if cfg!(feature = "solo") {
+                    "CHOOSE A RACE"
+                } else {
+                    "LOBBIES"
+                };
+                list.spawn((ActionButton, item(races)))
                     .insert(line())
                     .observe(browse);
                 // Needs nobody to come in as and no server: always there, as the settings are.
@@ -662,7 +693,7 @@ fn spawn_login(
                 children![
                     (
                         ServerLine,
-                        Text::new(server_line(&network)),
+                        Text::default(),
                         fonts.text(13.0, 400),
                         TextColor(theme::TEXT_FAINT),
                     ),
@@ -1355,7 +1386,7 @@ fn update_login(
     mut commands: Commands,
     fields: Query<(&EditableText, Has<PasswordField>), Or<(With<NameField>, With<PasswordField>)>>,
     connection: Res<Connection>,
-    network: Res<Network>,
+    (network, kept): (Res<Network>, KeptHere),
     reconnect: Res<Reconnect>,
     ladder: Res<Ladder>,
     notice: Res<Notice>,
@@ -1394,7 +1425,7 @@ fn update_login(
     )>,
 ) {
     for mut text in &mut texts.p5() {
-        set(&mut text, server_line(&network));
+        set(&mut text, server_line(&network, kept.get()));
     }
     let (mut name, mut password) = (String::new(), String::new());
     for (field, secret) in &fields {
@@ -1504,6 +1535,9 @@ fn update_login(
             (format!("Connecting{dots}"), theme::NEON)
         }
         Connection::Rejected(reason) => (rejection_text(reason), theme::RED),
+        Connection::Disconnected { reason, .. } if cfg!(feature = "solo") => {
+            (reason.clone(), theme::RED)
+        }
         Connection::Disconnected {
             reason,
             was_online: true,

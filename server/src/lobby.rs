@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::body::Bytes;
+use bytes::Bytes;
 use racing_protocol::{
     self as protocol, CarId, CarLook, CarSnapshot, HONK_EVERY_TICKS, JoinError, LobbyId,
     LobbyPhase, LobbyPlayer, LobbySettings, LobbyState, LobbyStatus, LobbySummary, MAX_INPUT_LEAD,
@@ -28,12 +28,13 @@ use racing_sim::race::{self, Progress, RaceStanding, StartTiming};
 use racing_sim::track::Track;
 use racing_sim::{TICK_DURATION, TICK_RATE, TICK_SECONDS};
 use tokio::sync::{mpsc, oneshot, watch};
+#[cfg(feature = "online")]
 use tokio::time::{self, MissedTickBehavior};
 use tracing::{debug, info};
 
 use crate::content::LoadedTrack;
+use crate::player::{Player, PlayerId};
 use crate::ranking::{Placed, rating_changes};
-use crate::session::{Player, PlayerId};
 
 /// Snapshots waiting to be sent to one player. A player whose connection cannot keep up skips
 /// snapshots rather than slowing the lobby down: the next one supersedes them anyway.
@@ -275,6 +276,7 @@ impl LobbyHandle {
 /// membership along with the lobby as the directory should list it.
 ///
 /// `settings` must be valid: the directory checks them.
+#[cfg(feature = "online")]
 #[allow(clippy::too_many_arguments)]
 pub fn spawn(
     id: LobbyId,
@@ -286,23 +288,22 @@ pub fn spawn(
     creator: Player,
     events: mpsc::UnboundedSender<LobbyEvent>,
 ) -> (Membership, LobbyInfo) {
-    let mut lobby = Lobby::new(id, settings, track, tuning.borrow().clone(), timings, kind);
-    let joined = lobby
-        .add_member(creator)
-        .expect("a new lobby has room for its creator");
-    for _ in 0..lobby.settings.bots {
-        lobby.add_bot();
-    }
-    // Quick play: the pool's bots on the grid with its first player (see `Lobby::join`).
-    if lobby.solo_after.is_some() {
-        lobby.fill_with_bots();
-    }
+    let (lobby, joined) = Lobby::open(
+        id,
+        settings,
+        track,
+        tuning.borrow().clone(),
+        timings,
+        kind,
+        creator,
+    );
     let (mut memberships, info) = launch(lobby, vec![joined], tuning, events);
     (memberships.remove(0), info)
 }
 
 /// Starts a ranked match on its own task, with all its players in it and the race already lining
 /// up, and returns each one's membership, in the order given.
+#[cfg(feature = "online")]
 pub fn spawn_match(
     id: LobbyId,
     settings: LobbySettings,
@@ -319,6 +320,7 @@ pub fn spawn_match(
 }
 
 /// Hands a lobby holding its first players to a task of its own.
+#[cfg(feature = "online")]
 fn launch(
     mut lobby: Lobby,
     joined: Vec<(CarId, mpsc::Receiver<Bytes>)>,
@@ -364,7 +366,7 @@ pub struct Lobby {
     members: Vec<Member>,
     next_car: u16,
     /// Whether the lobby state or its listing changed since they were last published.
-    changed: bool,
+    pub(crate) changed: bool,
     /// How many ticks a lobby opened by quick play waits for a second player.
     solo_after: Option<u32>,
     /// When it stops waiting.
@@ -374,7 +376,7 @@ pub struct Lobby {
     /// What the race just did to the ratings, for the task to tell the directory.
     outcome: Option<Vec<Placed>>,
     /// What the race just paid in experience, for the task to tell the directory.
-    gains: Option<Vec<(PlayerId, u32)>>,
+    pub(crate) gains: Option<Vec<(PlayerId, u32)>>,
 }
 
 /// The players of a ranked match, whether or not they are still in it.
@@ -507,6 +509,30 @@ impl Lobby {
         }
     }
 
+    /// A new lobby with its creator in it, and the bots its settings or quick play put there.
+    pub(crate) fn open(
+        id: LobbyId,
+        settings: LobbySettings,
+        track: Arc<LoadedTrack>,
+        tuning: CarTuning,
+        timings: Timings,
+        kind: LobbyKind,
+        creator: Player,
+    ) -> (Self, (CarId, mpsc::Receiver<Bytes>)) {
+        let mut lobby = Self::new(id, settings, track, tuning, timings, kind);
+        let joined = lobby
+            .add_member(creator)
+            .expect("a new lobby has room for its creator");
+        for _ in 0..lobby.settings.bots {
+            lobby.add_bot();
+        }
+        // Quick play: the pool's bots on the grid with its first player (see `Lobby::join`).
+        if lobby.solo_after.is_some() {
+            lobby.fill_with_bots();
+        }
+        (lobby, joined)
+    }
+
     /// Makes this a ranked match between `entrants`, and lines them up on the grid.
     fn begin_match(&mut self, entrants: Vec<Entrant>) -> Vec<(CarId, mpsc::Receiver<Bytes>)> {
         let mut joined = Vec::with_capacity(entrants.len());
@@ -526,6 +552,7 @@ impl Lobby {
         joined
     }
 
+    #[cfg(feature = "online")]
     async fn run(
         mut self,
         mut commands: mpsc::Receiver<Command>,
@@ -751,7 +778,7 @@ impl Lobby {
     /// player's own client applied it on as it predicted their car. It waits for that tick here,
     /// so both sides step the car with the same inputs on the same ticks, and the start is graded
     /// on the tick the input took effect. See docs/latency.md.
-    fn input(&mut self, car: CarId, input: CarInput, tick: u32, seq: u32) {
+    pub(crate) fn input(&mut self, car: CarId, input: CarInput, tick: u32, seq: u32) {
         let next_tick = self.tick + 1;
         let Some(member) = self.members.iter_mut().find(|member| member.car_id == car) else {
             return;
@@ -777,7 +804,7 @@ impl Lobby {
 
     /// Gives up the race for a player racing it after the start: they will not finish, and their
     /// car drives itself from now on.
-    fn abandon(&mut self, car: CarId) {
+    pub(crate) fn abandon(&mut self, car: CarId) {
         let Phase::Racing(race) = &self.phase else {
             return;
         };
@@ -794,7 +821,7 @@ impl Lobby {
 
     /// Counts a honk, at most one every [`HONK_EVERY_TICKS`], for every snapshot to carry. A
     /// spectator has no car to honk with.
-    fn honk(&mut self, car: CarId) {
+    pub(crate) fn honk(&mut self, car: CarId) {
         let tick = self.tick;
         let Some(member) = self.members.iter_mut().find(|member| member.car_id == car) else {
             return;
@@ -810,7 +837,7 @@ impl Lobby {
         member.honks = member.honks.wrapping_add(1);
     }
 
-    fn leave(&mut self, car: CarId) {
+    pub(crate) fn leave(&mut self, car: CarId) {
         let Some(index) = self.members.iter().position(|member| member.car_id == car) else {
             return;
         };
@@ -865,7 +892,7 @@ impl Lobby {
     }
 
     /// Advances the lobby by one tick, and sends the snapshot to every member.
-    fn tick(&mut self) {
+    pub(crate) fn tick(&mut self) {
         self.tick += 1;
         self.update_phase();
         self.apply_inputs();
@@ -1343,7 +1370,7 @@ impl Lobby {
         }
     }
 
-    fn state(&self) -> LobbyState {
+    pub(crate) fn state(&self) -> LobbyState {
         LobbyState {
             phase: match &self.phase {
                 Phase::Waiting => LobbyPhase::Waiting {
@@ -1428,7 +1455,7 @@ mod tests {
 
     use super::*;
     use crate::content;
-    use crate::session::PlayerId;
+    use crate::player::PlayerId;
 
     fn shipped() -> (Arc<LoadedTrack>, CarTuning) {
         let data_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");

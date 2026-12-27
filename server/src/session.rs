@@ -1,17 +1,15 @@
 //! Lifecycle of a player connection: handshake (version, device, then a guest's name or an
 //! account), then browsing lobbies and playing in them until the player leaves.
 
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use axum::extract::ws::{Message, WebSocket};
-use racing_protocol::auth::{self, PublicKey};
+use racing_protocol::auth;
 use racing_protocol::ranked::QueueStatus;
 use racing_protocol::{
-    self as protocol, CarLook, ClientMessage, Identity, JoinError, Login, PROTOCOL_VERSION,
-    PublishError, RejectReason, ServerMessage, is_valid_nickname, is_valid_password, names,
-    rewards,
+    self as protocol, ClientMessage, Identity, JoinError, Login, PROTOCOL_VERSION, PublishError,
+    RejectReason, ServerMessage, is_valid_nickname, is_valid_password, names, rewards,
 };
 use tokio::sync::oneshot;
 use tokio::time::timeout;
@@ -21,6 +19,7 @@ use crate::content::Author;
 use crate::directory::{Directory, OnlineGuard, Replaced};
 use crate::feedback::{Desk, Feedback};
 use crate::lobby::Membership;
+pub use crate::player::{Player, PlayerId};
 
 /// Time given to the client to complete the handshake. Generous, because a web client answers
 /// from the page's main thread, which its first frames can hold for seconds at a time while the
@@ -29,36 +28,6 @@ use crate::lobby::Membership;
 /// site, where a first visit held the thread for 29 seconds. A connection that never answers only
 /// costs a task until then.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Persistent player identity: a guest's public key, or the number an account was given when it was
-/// created.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PlayerId(pub PublicKey);
-
-impl fmt::Display for PlayerId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The first 8 bytes are enough to tell players apart in logs.
-        self.0[..8]
-            .iter()
-            .try_for_each(|byte| write!(f, "{byte:02x}"))
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Player {
-    pub id: PlayerId,
-    pub nickname: String,
-    /// Without an account: no ranked.
-    pub guest: bool,
-    /// The public key of the device playing, which an account's sign-out forgets.
-    pub device: PublicKey,
-    /// How their car looks, as last chosen.
-    pub look: CarLook,
-    /// A car the server drives, with no connection behind it (since v0.1.71).
-    pub bot: bool,
-    /// Came in only to watch (since v0.1.71): spectates every race, never gets a car.
-    pub watching: bool,
-}
 
 pub async fn run(mut socket: WebSocket, directory: Directory, feedback: Feedback) -> Result<()> {
     let handshake = timeout(HANDSHAKE_TIMEOUT, handshake(&mut socket, &directory))

@@ -4,8 +4,13 @@ version = "1.0.0-rc.83"
 edition = "2024"
 license = "Unlicense"
 
+# `solo`: the game played alone, without a server (`src/net/solo.rs`): the page itch.io shows.
+[features]
+solo = ["dep:racing-server"]
+
 [dependencies]
 anyhow.workspace = true
+racing-server = { path = "../server", default-features = false, optional = true }
 # Only what the game uses, named one by one: Bevy with its default features brings glTF, scenes,
 # animation, sprites and gizmos to render, anti-aliasing, the tone mapping tables, compressed
 # textures and an Ogg decoder, none of which a game of meshes built in code and sounds synthesized

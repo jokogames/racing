@@ -21,10 +21,11 @@ use racing_sim::car::CarTuning;
 use racing_sim::track::{Track, TrackDescription};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "online")]
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::session::PlayerId;
+use crate::player::PlayerId;
 
 pub const CAR_TUNING_FILE: &str = "car.ron";
 pub const TRACKS_DIR: &str = "tracks";
@@ -120,6 +121,7 @@ impl CarTuningFile {
 
     /// Checks the file every second on a task of its own, and publishes every valid change. Every
     /// lobby follows the receiver.
+    #[cfg(feature = "online")]
     pub fn watch(mut self, tuning: CarTuning) -> watch::Receiver<CarTuning> {
         let (sender, receiver) = watch::channel(tuning);
         tokio::spawn(async move {

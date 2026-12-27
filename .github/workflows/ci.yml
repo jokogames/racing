@@ -1,12 +1,14 @@
 name: CI
 
 # The same jobs in every Joko Games project, so each run reads alike:
-#   Check -> Build Windows / Build Linux / Build macOS / Build web -> Release -> Deploy -> itch.io
+#   Check -> Build Windows / Build Linux / Build macOS / Build web / Build web (solo) -> Release -> Deploy -> itch.io
 #
 # - Check: the tag matches Cargo.toml, format, clippy (game, server, browser), tests.
 # - Build <system>: the game (plain executable + Velopack installer that updates itself) and the
 #   match server, named <app>-<system>-<arch>[-setup].<ext> (see jokogames-com/app/shared/joko.js).
 # - Build web: the browser game.
+# - Build web (solo): the browser game played alone, without a server, for itch.io. A release goes out
+#   without it, with a warning, when it fails.
 # - Release (tags only): the GitHub release of the tag, marked latest. A re-run replaces its files.
 #   macOS runners are scarce: if none is free within two minutes, macOS is dropped for this version
 #   (build-macos.yml), which goes out without it, with a warning.
@@ -102,8 +104,15 @@ jobs:
       - name: Clippy (browser)
         run: cargo clippy --locked --target wasm32-unknown-unknown $GAME_ARGS
 
+      # The game played alone carries the server's rules, without its network.
+      - name: Clippy (browser, solo)
+        run: cargo clippy --locked --target wasm32-unknown-unknown $GAME_ARGS --features solo
+
       - name: Tests
         run: cargo test --locked -p racing-server -p racing-protocol -p racing-sim -p racing-logger
+
+      - name: Tests (solo)
+        run: cargo test --locked $SERVER_ARGS --no-default-features --lib solo
 
   build-windows:
     name: Build Windows
@@ -344,6 +353,59 @@ jobs:
           path: target/wasm32-unknown-unknown/web/${{ env.APP }}.wasm
           if-no-files-found: error
 
+  build-web-solo:
+    name: Build web (solo)
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      BINARYEN_VERSION: "129"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Add the wasm target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: build-web-solo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: build-web-solo-
+
+      - name: Build the browser game, played alone
+        run: cargo build --locked --profile web --target wasm32-unknown-unknown $GAME_ARGS --features solo
+
+      # The CLI must be the exact version of the crate in Cargo.lock.
+      - name: Install wasm-bindgen and wasm-opt
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          mkdir -p "$HOME/tools"
+          curl -sSfL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$v/wasm-bindgen-$v-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C "$HOME/tools" --strip-components=1
+          curl -sSfL "https://github.com/WebAssembly/binaryen/releases/download/version_$BINARYEN_VERSION/binaryen-version_$BINARYEN_VERSION-x86_64-linux.tar.gz" \
+            | tar -xz -C "$HOME/tools"
+          echo "$HOME/tools" >> "$GITHUB_PATH"
+          echo "$HOME/tools/binaryen-version_$BINARYEN_VERSION/bin" >> "$GITHUB_PATH"
+
+      - name: Make the page
+        run: |
+          bash deploy/web-solo.sh "$APP" client/web "target/wasm32-unknown-unknown/web/$APP.wasm" target/web-solo
+          mkdir -p dist
+          (cd target/web-solo && zip -qr "../../dist/$FILES-web-solo.zip" .)
+          ls -l dist
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-solo
+          path: dist/*
+          if-no-files-found: error
+
   build-android:
     name: Build Android
     needs: check
@@ -357,7 +419,7 @@ jobs:
 
   release:
     name: Release
-    needs: [check, build-windows, build-linux, build-macos, build-web, build-android]
+    needs: [check, build-windows, build-linux, build-macos, build-web, build-web-solo, build-android]
     if: >-
       always() && startsWith(github.ref, 'refs/tags/v') &&
       needs.check.result == 'success' &&
@@ -372,11 +434,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: "{windows,linux,macos,racing-android}"
+          pattern: "{windows,linux,macos,web-solo,racing-android}"
 
       - name: Gather the files
         run: |
           [ -d artifacts/macos ] || echo "::warning::no macOS build this time: the release goes out without it"
+          [ -d artifacts/web-solo ] || echo "::warning::no solo browser game this time: the release goes out without it, and itch.io keeps the one it has"
           [ -d artifacts/racing-android ] || echo "::warning::no Android build this time: the release goes out without it"
           mkdir -p files
           for dir in artifacts/*/; do
@@ -513,7 +576,7 @@ jobs:
           [ "$old_ws" != 404 ] || { echo "::error::/$NAME/ws no longer reaches the game server"; exit 1; }
           echo "Racing ${GITHUB_REF_NAME#v} is live at $url" >> "$GITHUB_STEP_SUMMARY"
 
-  # After the deployment: the browser game sent there is the one online, which its server matches.
+  # After the deployment, with the release's files: the browser game sent there is the one played alone.
   itch:
     name: itch.io
     needs: deploy

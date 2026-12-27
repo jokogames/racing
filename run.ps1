@@ -20,6 +20,7 @@
 #   -Online        the game alone, on the jokogames.com server
 #   -Clients N     N windows of the game at once
 #   -Web           the browser version, served on http://localhost:8000/
+#   -Solo          with -Web: the game played alone, without a server, as on itch.io
 #   -NoOpen        with -Web: do not open the browser
 #   -GameHelp      the options of the program itself
 #   -Jobs N        build and test with N jobs at most, to spare the machine
@@ -42,6 +43,7 @@ $serverOnly = $false
 $online = $false
 $clients = 1
 $web = $false
+$solo = $false
 $open = $true
 $jobs = 0
 $rest = @()
@@ -66,6 +68,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         'online'     { $online = $true }
         'clients'    { $i++; $clients = Read-Number $arg $args[$i] }
         'web'        { $web = $true }
+        'solo'       { $web = $true; $solo = $true }
         'noopen'     { $open = $false }
         'gamehelp'   { $rest += '--help' }
         'jobs'       { $i++; $jobs = Read-Number $arg $args[$i] }
@@ -162,7 +165,8 @@ try {
     if ($web) {
         $webProfile = if ($release) { 'web' } else { 'dev' }
         $webDir = if ($release) { 'web' } else { 'debug' }
-        $site = Join-Path $PSScriptRoot 'target/run-web'
+        $site = Join-Path $PSScriptRoot $(if ($solo) { 'target/run-web-solo' } else { 'target/run-web' })
+        $soloArg = @(if ($solo) { '--features', 'solo' })
         if (-not $skipBuild) {
             # wasm-bindgen must be the exact version of the crate.
             $version = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot/Cargo.lock"),
@@ -171,26 +175,30 @@ try {
             if ($installed -ne $version) {
                 throw "wasm-bindgen $version is needed: cargo install wasm-bindgen-cli --version $version --locked"
             }
-            Invoke-Cargo build --profile $webProfile --target wasm32-unknown-unknown -p racing-client
+            Invoke-Cargo build --profile $webProfile --target wasm32-unknown-unknown -p racing-client @soloArg
             if (Test-Path $site) { Remove-Item -Recurse -Force $site }
             New-Item -ItemType Directory $site | Out-Null
             Copy-Item -Recurse 'client/web/*' $site
             # The site's shared script only exists on jokogames.com.
             $page = [IO.File]::ReadAllText("$site/index.html").Replace('"/shared/', '"https://jokogames.com/shared/')
+            # Alone, the page has nothing of the site around it (deploy/web-solo.sh does the same for itch.io).
+            if ($solo) { $page = $page -replace '(?m)^.*href="\.\./.*\r?\n', '' }
             [IO.File]::WriteAllText("$site/index.html", $page)
             wasm-bindgen --target web --no-typescript --out-dir $site --out-name racing-client `
                 "target/wasm32-unknown-unknown/$webDir/racing-client.wasm"
             if ($LASTEXITCODE -ne 0) { throw 'wasm-bindgen failed' }
         }
-        if (-not ($skipBuild -or $online)) { Invoke-Cargo build @releaseArg --workspace }
+        if (-not ($skipBuild -or $online -or $solo)) { Invoke-Cargo build @releaseArg --workspace }
         if ($buildOnly) { return }
-        if (-not (Test-Path "$site/index.html")) { throw 'target/run-web is missing: run without -SkipBuild' }
+        if (-not (Test-Path "$site/index.html")) { throw "$site is missing: run without -SkipBuild" }
         if (Test-Listening 8000) { throw 'port 8000 is already taken' }
         $python = Get-Command python3, python, py -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $python) { throw 'Python is needed to serve the page' }
 
         $url = 'http://localhost:8000/?server=127.0.0.1'
-        if ($online) { $url = 'http://localhost:8000/?server=jokogames.com/racing' } else { Start-Server }
+        if ($solo) { $url = 'http://localhost:8000/' }
+        elseif ($online) { $url = 'http://localhost:8000/?server=jokogames.com/racing' }
+        else { Start-Server }
         $pages = Start-Background $python.Source @('-m', 'http.server', '8000', '--bind', '127.0.0.1', '--directory', $site) @{ NoNewWindow = $true }
         Wait-Listening $pages 8000 'the web server'
         Say "$url (Ctrl+C to stop)"

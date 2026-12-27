@@ -67,7 +67,7 @@ async fn start_server_with(timings: Timings) -> String {
         Path::new("no-mail-login").to_path_buf(),
     );
     tokio::spawn(async move {
-        axum::serve(listener, crate::router(directory, feedback))
+        axum::serve(listener, crate::online::router(directory, feedback))
             .await
             .unwrap()
     });

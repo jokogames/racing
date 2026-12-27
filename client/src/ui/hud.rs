@@ -1644,7 +1644,11 @@ fn show_leave_dialog(
                     ))
                     .with_children(|card| {
                         card.spawn((
-                            Text::new(tr("LEAVE THE LOBBY?")),
+                            Text::new(tr(if cfg!(feature = "solo") {
+                                "LEAVE THE RACE?"
+                            } else {
+                                "LEAVE THE LOBBY?"
+                            })),
                             fonts.display(34.0),
                             TextColor(theme::TEXT),
                         ));

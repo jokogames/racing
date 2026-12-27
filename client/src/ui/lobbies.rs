@@ -42,9 +42,12 @@ pub struct LobbiesPlugin;
 
 impl Plugin for LobbiesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Selected>()
-            .init_resource::<Joining>()
-            .add_systems(OnEnter(Screen::Lobbies), spawn_browser)
+        app.init_resource::<Selected>().init_resource::<Joining>();
+        // Alone, there is no lobby but one's own: the screen is the dialog that makes a race.
+        if cfg!(feature = "solo") {
+            return;
+        }
+        app.add_systems(OnEnter(Screen::Lobbies), spawn_browser)
             .add_systems(
                 Update,
                 (
