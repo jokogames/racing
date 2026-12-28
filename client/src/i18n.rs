@@ -147,4 +147,36 @@ mod tests {
             );
         }
     }
+
+    /// Every key hint has its French: the row at the bottom of the lobbies stayed in English until
+    /// v1.0.0-rc.84, since a missing text shows in English without a word. The calls are read from
+    /// the screens' sources, the action being the last text of each.
+    #[test]
+    fn every_hint_is_translated() {
+        let screens = concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui");
+        let mut hints = 0;
+        for file in std::fs::read_dir(screens).unwrap() {
+            let source = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for call in source.split("hint(").skip(1) {
+                if !call
+                    .trim_start()
+                    .trim_start_matches('&')
+                    .starts_with("fonts,")
+                {
+                    continue;
+                }
+                let mut depth = 1;
+                let end = call
+                    .find(|c| {
+                        depth += i32::from(c == '(') - i32::from(c == ')');
+                        depth == 0
+                    })
+                    .unwrap();
+                let action = call[..end].rsplit('"').nth(1).unwrap();
+                assert!(french().contains_key(action), "{action:?} has no French");
+                hints += 1;
+            }
+        }
+        assert!(hints > 20, "only {hints} hints found");
+    }
 }
