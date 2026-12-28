@@ -73,12 +73,13 @@ jobs:
           mkdir -p pack dist
           cp "target/release/$APP" pack/
           vpk pack --packId "$PACK_ID" --packVersion "$VERSION" \
-            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel osx-arm64 --icon logo/icon.icns \
+            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel macos-arm64 --icon logo/icon.icns \
             --packDir pack --mainExe "$APP" --outputDir velopack
           ls -l velopack
 
       - name: Name the files
         run: |
+          bash deploy/bridge.sh osx-arm64 macos-arm64 velopack
           bash deploy/collect.sh macos arm64 velopack dist
           bash deploy/package-server.sh macos arm64 dist
 

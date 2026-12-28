@@ -1,6 +1,6 @@
 //! Keeping an installed game up to date, natively (docs/installer.md): the Windows installer is
 //! made with Velopack, and so are the updates. Each GitHub release carries the full package and the
-//! feed (`releases.win.json`). Since v1.0.0-rc.82 the game updates itself as it starts, the user's
+//! feed (`releases.<channel>.json`). Since v1.0.0-rc.82 the game updates itself as it starts, the user's
 //! word "faire en sorte que les jeux se mettent à jour au lancement du jeu": the loading screen looks
 //! there, downloads a newer version if there is one, its progress shown, and starts again in it. Any
 //! press of Escape or the gamepad's east button goes on to the game at once; the download then ends
@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
+use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::{FileSource, GithubSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset};
 
@@ -41,7 +42,26 @@ static JUST_UPDATED: OnceLock<bool> = OnceLock::new();
 /// puts in place an update downloaded the time before. Must be the first thing `main` does.
 pub fn on_launch() {
     let _ = JUST_UPDATED.set(std::env::var_os("VELOPACK_RESTART").is_some());
+    forget_release_candidates();
     VelopackApp::build().run();
+}
+
+/// Throws away a downloaded 1.0.0-rc.N package: the numbers went back to 0.x after 1.0.0-rc.84 (the
+/// user's word on 2026-12-28, "Normalise la version de racing 0.x"), and Velopack, for which it is the
+/// newer one, would put it back at the next start. A game at 1.0.0-rc.N comes here through the feed
+/// `deploy/bridge.sh` makes.
+fn forget_release_candidates() {
+    let Ok(game) = auto_locate_app_manifest(LocationContext::FromCurrentExe) else {
+        return;
+    };
+    let Ok(packages) = std::fs::read_dir(game.get_packages_dir()) else {
+        return;
+    };
+    for package in packages.flatten() {
+        if package.file_name().to_string_lossy().contains("-1.0.0-rc.") {
+            let _ = std::fs::remove_file(package.path());
+        }
+    }
 }
 
 pub struct UpdatePlugin;
@@ -140,7 +160,7 @@ fn update_first(
 }
 
 /// The environment variable holding a folder to update from instead of the releases, to try an update
-/// without publishing one: the packages and their feed, `releases.win.json`.
+/// without publishing one: the packages and their feed, `releases.<channel>.json`.
 const UPDATES_FOLDER: &str = "RACING_UPDATES";
 
 fn manager() -> Result<UpdateManager, String> {

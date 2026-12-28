@@ -17,8 +17,8 @@ name: CI
 # - itch.io (tags only): the same version on the game's itch.io page (itch.yml, started by hand too),
 #   once it is online. Without the BUTLER_API_KEY secret or the page, it only warns.
 #
-# Racing keeps a few things of its own: the Windows installer's Velopack id and channel (StarRacer,
-# win) that installed games already update from, the game server shipped with its data, the
+# Racing keeps a few things of its own: the installer's Velopack id (StarRacer) and a second feed for the
+# games installed at 1.0.0-rc.N (deploy/bridge.sh), the game server shipped with its data, the
 # release notes taken from the version's commit message, and the Android app, built by
 # build-android.yml (started by hand too).
 #
@@ -156,13 +156,14 @@ jobs:
           mkdir -p pack dist
           cp "target/release/$APP.exe" pack/
           "$USERPROFILE/.dotnet/tools/vpk" pack --packId "$PACK_ID" --packVersion "$VERSION" \
-            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" \
+            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel windows-x64 \
             --icon logo/icon.ico --splashImage logo/icon-512.png \
             --packDir pack --mainExe "$APP.exe" --outputDir velopack
           ls -l velopack
 
       - name: Name the files
         run: |
+          bash deploy/bridge.sh win windows-x64 velopack
           bash deploy/collect.sh windows x64 velopack dist
           bash deploy/package-server.sh windows x64 dist
 
@@ -221,12 +222,13 @@ jobs:
           mkdir -p pack dist
           cp "target/release/$APP" pack/
           vpk pack --packId "$PACK_ID" --packVersion "$VERSION" \
-            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel linux-x64 --icon logo/icon-512.png \
+            --packTitle "$PACK_TITLE" --packAuthors "Joko Games" --channel linux --icon logo/icon-512.png \
             --packDir pack --mainExe "$APP" --outputDir velopack
           ls -l velopack
 
       - name: Name the files
         run: |
+          bash deploy/bridge.sh linux-x64 linux velopack
           bash deploy/collect.sh linux x64 velopack dist
           bash deploy/package-server.sh linux x64 dist
 

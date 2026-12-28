@@ -20,6 +20,7 @@ mod sound_graphics;
 pub mod theme;
 pub mod thumbnail;
 pub mod touch;
+mod version_tag;
 pub mod widgets;
 
 use bevy::prelude::*;
@@ -59,7 +60,11 @@ impl Plugin for UiPlugin {
             settings::SettingsPlugin,
             garage::GaragePlugin,
         ))
-        .add_plugins((beta::BetaPlugin, podium::PodiumPlugin))
+        .add_plugins((
+            beta::BetaPlugin,
+            podium::PodiumPlugin,
+            version_tag::VersionTagPlugin,
+        ))
         .add_systems(PreUpdate, scale_to_window);
     }
 }
