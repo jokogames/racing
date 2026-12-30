@@ -2,7 +2,7 @@
 
 **Title:** Racing
 **Kind of project:** HTML
-**Release status:** In development (the beta; change to Released on January 1, 2027)
+**Release status:** In development (the beta)
 **Pricing:** No payments (or "$0 or donate")
 **Short description:** Arcade racing at full speed, alone or online. No brakes. / Course arcade, seul ou en ligne, sans frein.
 **Genre:** Racing
@@ -29,7 +29,7 @@
 
 **In the browser, you play alone against the bots**, with no account, and your experience is kept in this browser. **The downloads for Windows, Linux and Android play online**, as a guest or with an account made in the game. The two do not share their progress.
 
-**Racing is in beta until January 1, 2027.** It has twelve circuits, each in a world of its own. Ratings and levels may be reset before the release. The FEEDBACK / BUG button in the game sends us a note.
+**Racing is in beta.** It has twelve circuits, each in a world of its own. Ratings and levels may be reset before the release. The FEEDBACK / BUG button in the game sends us a note.
 
 **Controls** (all can be changed): W accelerate, A and D steer, Shift drift, E turbo, Space jump and fly. Gamepad and touch controls too.
 
@@ -48,7 +48,7 @@ On Windows and Linux, the itch app keeps the game up to date. If you download it
 
 **Dans le navigateur, tu joues seul contre les bots**, sans compte, et ton expérience est gardée dans ce navigateur. **Les versions à télécharger, pour Windows, Linux et Android, se jouent en ligne**, en invité ou avec un compte créé dans le jeu. Les deux ne partagent pas leur progression.
 
-**Racing est en bêta jusqu'au 1er janvier 2027.** Il a douze circuits, chacun dans son monde. Les classements et niveaux pourront être remis à zéro avant la sortie. Le bouton AVIS / BUG du jeu nous envoie un mot.
+**Racing est en bêta.** Il a douze circuits, chacun dans son monde. Les classements et niveaux pourront être remis à zéro avant la sortie. Le bouton AVIS / BUG du jeu nous envoie un mot.
 
 **Commandes** (toutes modifiables) : Z accélérer, Q et D tourner, Maj drift, E turbo, Espace sauter et voler. Manette et tactile aussi.
 

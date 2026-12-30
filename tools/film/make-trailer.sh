@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The trailer of Racing (docs/film.md#the-trailer): 15 seconds at 1920x1080 and 30 frames a
-# second, cut to its own acid trance (tools/film/trance.rs), announcing the release on
-# 1 January 2027. Two steps, so the cut can be reworked without filming again:
+# second, cut to its own acid trance (tools/film/trance.rs).
+# Two steps, so the cut can be reworked without filming again:
 #
 #     bash tools/film/make-trailer.sh record   # films the takes against a local server (minutes)
 #     bash tools/film/make-trailer.sh cut      # the music and the cut, from the takes
@@ -93,7 +93,6 @@ cut() {
     local drop; drop=$(calc "4 * $half")
     # The title over the last 3 seconds.
     local title; title=$(calc "$total - 3.0")
-    local date; date=$(calc "$title + 0.43")
     local url; url=$(calc "$title + 0.86")
     local fade; fade=$(calc "$total - 0.5")
     local graph="${filters}${concat}concat=n=$n:v=1:a=0[cat];\
@@ -102,7 +101,6 @@ color=c=white:s=1920x1080:r=30:d=0.45,format=rgba,fade=t=out:st=0:d=0.45:alpha=1
 [pre][flash]overlay=eof_action=pass:format=auto,\
 drawbox=x=0:y=ih/2-260:w=iw:h=520:color=black@0.66:t=fill:enable='gte(t,$title)',\
 drawtext=fontfile=saira.ttf:text='RACING':fontsize=200:fontcolor=white:borderw=4:bordercolor=white:shadowcolor=0x1E9BFF:shadowx=10:shadowy=10:x=(w-text_w)/2:y=(h/2)-215:alpha='if(lt(t,$title),0,min(1,(t-$title)/0.25))',\
-drawtext=fontfile=saira.ttf:text='JANUARY 1, 2027':fontsize=96:fontcolor=0xFF4FD8:borderw=2:bordercolor=0xFF4FD8:shadowcolor=0x000000:shadowx=4:shadowy=4:x=(w-text_w)/2:y=(h/2)+20:alpha='if(lt(t,$date),0,min(1,(t-$date)/0.2))',\
 drawtext=fontfile=saira.ttf:text='${SITE}':fontsize=56:fontcolor=0x9FD8FF:borderw=1:bordercolor=0x9FD8FF:x=(w-text_w)/2:y=(h/2)+150:alpha='if(lt(t,$url),0,min(1,(t-$url)/0.25))',\
 fade=t=in:st=0:d=0.3,fade=t=out:st=$fade:d=0.5[v];\
 [$n:a]atrim=0:$total,asetpts=PTS-STARTPTS,afade=t=out:st=$(calc "$total - 1.2"):d=1.2[a]"

@@ -14,9 +14,9 @@ TAKES=$(realpath "$1") MUSIC=$(realpath "$2") OUT=$(realpath -m "$3")
 CUTS=$(realpath "${CUTS:-tools/film/worlds-cuts.txt}")
 SITE=${SITE:- }
 if [ "${FILM_LANG:-en}" = fr ]; then
-    OPENING="DOUZE NOUVEAUX CIRCUITS" PLAY="LE 1ER JANVIER 2027, DANS TON NAVIGATEUR"
+    OPENING="DOUZE NOUVEAUX CIRCUITS" PLAY="DANS TON NAVIGATEUR"
 else
-    OPENING="TWELVE NEW CIRCUITS" PLAY="JANUARY 1, 2027, IN YOUR BROWSER"
+    OPENING="TWELVE NEW CIRCUITS" PLAY="IN YOUR BROWSER"
 fi
 WORK=$(mktemp -d)
 cp client/assets/fonts/Saira-Italic.ttf "$WORK/saira.ttf"

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Racing — online arcade racing at full speed</title>
-  <meta name="description" content="Racing: an online arcade racing game at full speed, with no brakes. Drift to charge a boost, jump and fly over the void, race fifteen others round twelve worlds. In beta, out January 1, 2027. Play in your browser or download it for Windows, Linux and macOS.">
+  <meta name="description" content="Racing: an online arcade racing game at full speed, with no brakes. Drift to charge a boost, jump and fly over the void, race fifteen others round twelve worlds. In beta. Play in your browser or download it for Windows, Linux and macOS.">
   <meta property="og:title" content="Racing">
-  <meta property="og:description" content="Online arcade racing at full speed. No brakes. Out January 1, 2027.">
+  <meta property="og:description" content="Online arcade racing at full speed. No brakes.">
   <meta property="og:image" content="img/hero.jpg">
   <meta name="theme-color" content="#000000">
   <!-- The site's header and footer, shared by every project page (jokogames-com). -->
@@ -143,29 +143,6 @@
     .menu { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 30px 0 0; max-width: 380px; }
     .menu .button { justify-content: flex-start; }
     .menu .button .sub { margin-left: auto; font-size: 12px; font-weight: 600; letter-spacing: 1px; opacity: 0.75; }
-    .release {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 18px;
-      margin: 28px 0 0;
-      padding: 12px 16px;
-      border: 1px solid rgba(255, 71, 149, 0.4);
-      border-radius: 10px;
-      background: rgba(20, 0, 10, 0.55);
-      width: fit-content;
-      max-width: 100%;
-    }
-    .release .date {
-      font-style: italic;
-      font-weight: 800;
-      font-size: clamp(20px, 2.6vw, 26px);
-      color: var(--magenta);
-    }
-    .countdown { display: flex; gap: 14px; font-variant-numeric: tabular-nums; }
-    .countdown div { display: flex; flex-direction: column; align-items: center; min-width: 40px; }
-    .countdown b { font-size: 22px; font-weight: 700; line-height: 1.1; }
-    .countdown span { font-size: 10px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
     .chip {
       padding: 4px 12px;
@@ -358,15 +335,6 @@
           <span class="chip"><span lang="en">Keyboard</span><span lang="fr">Clavier</span></span>
           <span class="chip"><span lang="en">Gamepad</span><span lang="fr">Manette</span></span>
         </div>
-        <div class="release">
-          <span class="date"><span lang="en">Out January 1, 2027</span><span lang="fr">Sortie le 1er janvier 2027</span></span>
-          <div class="countdown" id="countdown" aria-label="Time left before the release / Temps avant la sortie">
-            <div><b id="days">–</b><span><span lang="en">days</span><span lang="fr">jours</span></span></div>
-            <div><b id="hours">–</b><span><span lang="en">hours</span><span lang="fr">heures</span></span></div>
-            <div><b id="minutes">–</b><span>min</span></div>
-            <div><b id="seconds">–</b><span>sec</span></div>
-          </div>
-        </div>
       </div>
       <a class="scroll" href="#features"><span lang="en">Scroll</span><span lang="fr">Défiler</span></a>
     </div>
@@ -557,7 +525,7 @@
         <span class="beta">BETA</span>
         <div>
           <h2><span lang="en">Race now, help us finish it</span><span lang="fr">Cours maintenant, aide-nous à le finir</span></h2>
-          <p><span lang="en">Racing is in beta until its release on January 1, 2027. Everything can still change, and what you tell us will change it.</span><span lang="fr">Racing est en bêta jusqu'à sa sortie le 1er janvier 2027. Tout peut encore changer, et ce que tu nous dis le changera.</span></p>
+          <p><span lang="en">Racing is in beta. Everything can still change, and what you tell us will change it.</span><span lang="fr">Racing est en bêta. Tout peut encore changer, et ce que tu nous dis le changera.</span></p>
           <ul style="margin-top:14px">
             <li><span lang="en"><b>In the game</b>, the BETA panel's FEEDBACK / BUG button sends us a note with your version.</span><span lang="fr"><b>Dans le jeu</b>, le bouton AVIS / BUG du panneau BÊTA nous envoie un mot avec ta version.</span></li>
             <li><span lang="en">Ratings and levels earned during the beta may be reset before the release.</span><span lang="fr">Les classements et niveaux gagnés pendant la bêta pourront être remis à zéro avant la sortie.</span></li>
@@ -574,22 +542,5 @@
   <p class="credits"><span lang="en">Every line of code written by Claude. Font: Saira</span><span lang="fr">Chaque ligne de code écrite par Claude. Police : Saira</span> (<a href="fonts/OFL.txt">SIL OFL</a>).</p>
   <footer class="site-footer" data-joko-footer></footer>
 
-  <script>
-    // The countdown to the release, midnight UTC on January 1, 2027.
-    (function () {
-      var release = Date.UTC(2027, 0, 1, 0, 0, 0);
-      var parts = ["days", "hours", "minutes", "seconds"].map(function (id) {
-        return document.getElementById(id);
-      });
-      function pad(n) { return n < 10 ? "0" + n : String(n); }
-      function tick() {
-        var left = Math.max(0, Math.floor((release - Date.now()) / 1000));
-        var values = [Math.floor(left / 86400), Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60];
-        parts.forEach(function (part, i) { part.textContent = i === 0 ? String(values[i]) : pad(values[i]); });
-      }
-      tick();
-      setInterval(tick, 1000);
-    })();
-  </script>
 </body>
 </html>
