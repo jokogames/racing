@@ -283,7 +283,8 @@ impl Antialiasing {
     }
 }
 
-/// The video settings beside the level: vertical sync, the edges' smoothing and motion blur.
+/// The video settings beside the level: vertical sync, the frame rates, the edges' smoothing and
+/// motion blur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
@@ -292,6 +293,10 @@ pub struct Video {
     /// Motion blur while the car surges, on a turbo or out of a big drift (see `camera.rs`).
     /// Natively only: in a browser, WebGL2 cannot draw the motion it needs.
     pub motion_blur: bool,
+    /// Frames a second at most, 0 for no limit, and the same while another window has the focus
+    /// (`pace.rs`). Natively only.
+    pub max_fps: u16,
+    pub background_fps: u16,
 }
 
 impl Default for Video {
@@ -300,6 +305,8 @@ impl Default for Video {
             vsync: true,
             antialiasing: Antialiasing::Auto,
             motion_blur: true,
+            max_fps: crate::pace::RATES[0],
+            background_fps: crate::pace::BACKGROUND_RATES[0],
         }
     }
 }
@@ -527,6 +534,8 @@ fn adapt(
     screen: Res<State<Screen>>,
     current: Res<crate::lobby::CurrentLobby>,
     time: Res<Time<Real>>,
+    paced: Option<Res<crate::pace::Paced>>,
+    focus: Query<&Window, With<PrimaryWindow>>,
 ) {
     let racing = *screen.get() == Screen::Lobby
         && current.0.as_ref().is_some_and(|membership| {
@@ -546,6 +555,11 @@ fn adapt(
     if preferences.get().graphics != Setting::Auto || *screen.get() != Screen::Lobby {
         quality.slow = 0.0;
         quality.pending = None;
+        return;
+    }
+    if crate::pace::in_background(paced, focus) {
+        // Held back on purpose: not the machine's frame rate.
+        quality.slow = 0.0;
         return;
     }
     let seconds = time.delta_secs();

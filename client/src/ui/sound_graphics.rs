@@ -15,6 +15,7 @@ use super::theme::{self, Fonts};
 use super::touch::Touchscreen;
 use super::widgets::{ButtonKind, ButtonLabel, button};
 use crate::i18n::{tr, trf};
+use crate::pace::{BACKGROUND_RATES, RATES, next_rate};
 use crate::preferences::{AudioPreferences, StoredPreferences};
 use crate::quality::{MOTION_BLUR_AVAILABLE, Quality, Setting, Video};
 
@@ -69,15 +70,26 @@ pub(super) struct GraphicsLine;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) enum VideoChoice {
     Vsync,
+    MaxFps,
+    BackgroundFps,
     Antialiasing,
     MotionBlur,
 }
 
 impl VideoChoice {
+    /// Whether it is offered: the frame rates are not in a browser, which sets its own, nor on a
+    /// phone, where nothing runs in the background and the page is full.
+    fn offered(self, touchscreen: Touchscreen) -> bool {
+        !matches!(self, VideoChoice::MaxFps | VideoChoice::BackgroundFps)
+            || !(cfg!(target_arch = "wasm32") || touchscreen.0)
+    }
+
     fn label(self, video: &Video) -> &'static str {
         let on_off = |on: bool| if on { "ON" } else { "OFF" };
         match self {
             VideoChoice::Vsync => on_off(video.vsync),
+            VideoChoice::MaxFps => fps(video.max_fps, "NO LIMIT"),
+            VideoChoice::BackgroundFps => fps(video.background_fps, "THE SAME"),
             VideoChoice::Antialiasing => video.antialiasing.name(),
             VideoChoice::MotionBlur if !MOTION_BLUR_AVAILABLE => "NOT IN A BROWSER",
             VideoChoice::MotionBlur => on_off(video.motion_blur),
@@ -87,9 +99,31 @@ impl VideoChoice {
     fn step(self, video: &mut Video) {
         match self {
             VideoChoice::Vsync => video.vsync = !video.vsync,
+            VideoChoice::MaxFps => video.max_fps = next_rate(&RATES, video.max_fps),
+            VideoChoice::BackgroundFps => {
+                video.background_fps = next_rate(&BACKGROUND_RATES, video.background_fps);
+            }
             VideoChoice::Antialiasing => video.antialiasing = video.antialiasing.next(),
             VideoChoice::MotionBlur => video.motion_blur = !video.motion_blur,
         }
+    }
+}
+
+/// A frame rate as its button shows it, `none` for 0.
+fn fps(rate: u16, none: &'static str) -> &'static str {
+    match rate {
+        0 => none,
+        10 => "10 FPS",
+        30 => "30 FPS",
+        60 => "60 FPS",
+        75 => "75 FPS",
+        90 => "90 FPS",
+        120 => "120 FPS",
+        144 => "144 FPS",
+        165 => "165 FPS",
+        240 => "240 FPS",
+        // Written by hand in the preferences: kept, and a press goes back to the first.
+        _ => "CUSTOM",
     }
 }
 
@@ -201,12 +235,22 @@ pub(super) fn spawn_graphics(
         "How fine the game is drawn.",
         &[graphics],
     )];
-    // The video settings: vertical sync, the edges' smoothing, motion blur.
+    // The video settings: vertical sync, the frame rates, the edges' smoothing, motion blur.
     for (choice, label, help) in [
         (
             VideoChoice::Vsync,
             "Vertical sync",
             "Frames in step with the screen: no tearing.",
+        ),
+        (
+            VideoChoice::MaxFps,
+            "Frame rate",
+            "At most. Higher asks more of the machine.",
+        ),
+        (
+            VideoChoice::BackgroundFps,
+            "In the background",
+            "At most, while another window has the focus.",
         ),
         (
             VideoChoice::Antialiasing,
@@ -219,6 +263,9 @@ pub(super) fn spawn_graphics(
             "On a turbo and out of a big drift.",
         ),
     ] {
+        if !choice.offered(touchscreen) {
+            continue;
+        }
         let button = value_button(commands, fonts, touchscreen, width, choice);
         if choice == VideoChoice::MotionBlur && !MOTION_BLUR_AVAILABLE {
             commands.entity(button).insert(InteractionDisabled);
@@ -277,6 +324,11 @@ pub(super) fn spawn_graphics(
     ));
     rows.push(line);
     let list = column(commands, touchscreen, body);
+    // Closer together than in the other tabs: seven rows in the same height.
+    commands
+        .entity(list)
+        .entry::<Node>()
+        .and_modify(|mut node| node.row_gap = px(12));
     commands.entity(list).add_children(&rows);
     graphics
 }

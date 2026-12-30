@@ -21,6 +21,7 @@ mod lobby;
 mod motes;
 mod net;
 mod nickname;
+mod pace;
 mod palette;
 #[cfg(target_os = "android")]
 mod phone;
@@ -186,6 +187,10 @@ pub fn main() {
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     app.add_plugins(update::UpdatePlugin);
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if settings.capture.is_none() && settings.record.is_none() {
+        app.add_plugins(pace::PacePlugin);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some((path, delay)) = settings.capture {
         app.add_plugins(capture::CapturePlugin {
