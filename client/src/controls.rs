@@ -34,7 +34,7 @@ use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::prelude::*;
 use racing_protocol::{ClientMessage, LobbyPhase};
 use racing_sim::autopilot;
-use racing_sim::car::{CarInput, Reset};
+use racing_sim::car::{CarInput, Reset, drift_tier};
 
 use crate::bindings::{Action, Bindings};
 use crate::hop_ahead::HopAhead;
@@ -459,10 +459,17 @@ fn player_input(
 
     let mut dash = keyboard.any_pressed(bindings.dash.keys()) || touch.dashing();
     let mut air_roll = keyboard.any_pressed(bindings.air_roll.keys());
-    // On the keyboard the Air Roll dives on the accelerator and holds up on S, inverted by default.
     let mut pitch = if air_roll {
-        f32::from(u8::from(keyboard.any_pressed(bindings.accelerate.keys())))
-            - f32::from(u8::from(keyboard.pressed(KeyCode::KeyS)))
+        let (pitch, down) = keyboard_pitch(bindings, keyboard);
+        if down {
+            // The down arrow pulls the nose here: it does not fire the turbo it is bound to too.
+            turbo = touch.firing_turbo()
+                || bindings
+                    .turbo
+                    .keys()
+                    .any(|key| key != KeyCode::ArrowDown && keyboard.pressed(key));
+        }
+        pitch
     } else {
         0.0
     };
@@ -502,6 +509,20 @@ fn player_input(
         .with_dash(dash)
         .with_air_roll(air_roll, pitch)
         .with_roll(if air_roll { roll } else { 0.0 })
+}
+
+/// The push up and down the keyboard gives the Air Roll: the accelerator's keys one way, S or the
+/// down arrow the other, and whether the down arrow is held. The arrow only since v0.85.1: with the
+/// arrows, up tilted the nose and down did nothing but fire the turbo.
+fn keyboard_pitch(bindings: &Bindings, keyboard: &ButtonInput<KeyCode>) -> (f32, bool) {
+    let down = keyboard.pressed(KeyCode::ArrowDown)
+        && !bindings
+            .accelerate
+            .keys()
+            .any(|key| key == KeyCode::ArrowDown);
+    let ahead = keyboard.any_pressed(bindings.accelerate.keys());
+    let back = down || keyboard.pressed(KeyCode::KeyS);
+    (f32::from(u8::from(ahead)) - f32::from(u8::from(back)), down)
 }
 
 /// A stick resting this far off center does not steer: a worn one rests a little off it.
@@ -580,6 +601,12 @@ struct Rumbled {
     turbo: bool,
     airborne: bool,
     thrusting: bool,
+    /// How fast the car was falling, in m/s, its drift's tier, whether it had dodged, and when the
+    /// drift last hummed.
+    falling: f32,
+    tier: u8,
+    dodged: bool,
+    hummed: f64,
 }
 
 /// Rumbles every gamepad when the player's car hits a wall, harder the harder the hit, breaks into
@@ -642,6 +669,23 @@ fn rumble(
     if car.is_drifting() && !rumbled.drifting {
         send(0.0, 0.3, 50);
     }
+    // While it slides on the road, a light grain that thickens with the tiers, and a tap as each is
+    // reached (since v0.85.1): the hands know what the drift will pay.
+    let tier = view
+        .own_snapshot
+        .filter(|_| car.is_drifting())
+        .map_or(0, |snapshot| drift_tier(snapshot.drift_gauge));
+    if tier > rumbled.tier {
+        send(0.1 * f32::from(tier), 0.4 + 0.15 * f32::from(tier), 70);
+    } else if car.is_drifting() && !car.is_airborne() && now - rumbled.hummed >= HUM_EVERY {
+        rumbled.hummed = now;
+        send(0.0, 0.07 + 0.05 * f32::from(tier), 120);
+    }
+    rumbled.tier = tier;
+    if car.dodged && !rumbled.dodged {
+        send(0.3, 0.6, 140);
+    }
+    rumbled.dodged = car.dodged;
     if car.turbo_boost > 0.0 && !rumbled.turbo {
         // The turbo kicks: both motors, hard, for longer than any boost.
         send(0.8, 1.0, 320);
@@ -659,13 +703,24 @@ fn rumble(
         send(0.12, 0.2, 40);
     }
     if !car.is_airborne() && rumbled.airborne {
-        send(0.5, 0.3, 90);
+        let (strength, millis) = landing_rumble(rumbled.falling);
+        send(strength, strength * 0.6, millis);
     }
+    rumbled.falling = (-car.climb).max(0.0);
     rumbled.airborne = car.is_airborne();
     rumbled.thrusting = car.thrusting;
     rumbled.drifting = car.is_drifting();
     rumbled.boosting = car.boost > 0.0;
     rumbled.turbo = car.turbo_boost > 0.0;
+}
+
+/// How often the grain of a drift is sent again, in seconds: a little before the last one ends.
+const HUM_EVERY: f64 = 0.1;
+
+/// How hard, from 0 to 1, and how long, in milliseconds, a landing at `falling` m/s rumbles.
+fn landing_rumble(falling: f32) -> (f32, u64) {
+    let strength = (falling / 28.0).clamp(0.25, 1.0);
+    (strength, (70.0 + 90.0 * strength) as u64)
 }
 
 /// How hard, from 0 to 1, and how long, in milliseconds, a hit that took `impact` m/s from the car
@@ -744,6 +799,30 @@ mod tests {
         assert_eq!(digital.steer(true, true, 1.0 / 60.0), 0.5);
         // Letting go of the right one goes back to the left, from half lock again.
         assert_eq!(digital.steer(true, false, 1.0 / 60.0), -0.5);
+    }
+
+    /// The up and down arrows both tilt the nose in an Air Roll, as W and S do.
+    #[test]
+    fn both_arrows_tilt_the_nose_in_an_air_roll() {
+        let bindings = Bindings::default();
+        for (key, pitch) in [
+            (KeyCode::ArrowUp, 1.0),
+            (KeyCode::ArrowDown, -1.0),
+            (KeyCode::KeyW, 1.0),
+            (KeyCode::KeyS, -1.0),
+        ] {
+            let mut keyboard = ButtonInput::default();
+            keyboard.press(key);
+            let (given, down) = keyboard_pitch(&bindings, &keyboard);
+            assert_eq!(given, pitch, "{key:?}");
+            assert_eq!(down, key == KeyCode::ArrowDown);
+        }
+    }
+
+    #[test]
+    fn a_landing_rumbles_as_hard_as_the_fall() {
+        assert!(landing_rumble(5.0).0 < landing_rumble(25.0).0);
+        assert!(landing_rumble(60.0).0 <= 1.0);
     }
 
     #[test]

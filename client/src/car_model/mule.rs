@@ -174,40 +174,34 @@ fn roundel(g: &mut Geometry, around: usize, radius: f32, place: impl Fn(Vec2) ->
     }
 }
 
-pub(super) fn wheels(detail: Detail) -> Geometry {
-    let mut geometry = Geometry::default();
+pub(super) fn wheel(geometry: &mut Geometry, axle: &Axle, side: f32, detail: Detail) {
     let around = steps(detail);
-    for axle in &MULE.axles {
-        for side in [-1.0f32, 1.0] {
-            let center = Vec3::new(
-                axle.x,
-                WHEEL_CLEARANCE + axle.radius,
-                side * (axle.out - axle.width / 2.0),
-            );
-            // The tire, round at its shoulders.
-            geometry.surface(
-                around,
-                16,
-                |u, v| {
-                    let across = rounded(v * TAU, 3.0);
-                    let radius = axle.radius - 0.13 + 0.13 * across.x;
-                    let angle = u * TAU;
-                    center
-                        + Vec3::new(
-                            radius * angle.cos(),
-                            radius * angle.sin(),
-                            axle.width / 2.0 * across.y,
-                        )
-                },
-                |_| TIRE,
-            );
-            // Its hub, marked so its turning would show.
-            roundel(&mut geometry, around, axle.radius - 0.12, |p| {
-                center + Vec3::new(p.x, p.y, side * (axle.width / 2.0 - 0.02))
-            });
-        }
-    }
-    geometry
+    let center = Vec3::new(
+        axle.x,
+        WHEEL_CLEARANCE + axle.radius,
+        side * (axle.out - axle.width / 2.0),
+    );
+    // The tire, round at its shoulders.
+    geometry.surface(
+        around,
+        16,
+        |u, v| {
+            let across = rounded(v * TAU, 3.0);
+            let radius = axle.radius - 0.13 + 0.13 * across.x;
+            let angle = u * TAU;
+            center
+                + Vec3::new(
+                    radius * angle.cos(),
+                    radius * angle.sin(),
+                    axle.width / 2.0 * across.y,
+                )
+        },
+        |_| TIRE,
+    );
+    // Its hub, marked so its turning would show.
+    roundel(geometry, around, axle.radius - 0.12, |p| {
+        center + Vec3::new(p.x, p.y, side * (axle.width / 2.0 - 0.02))
+    });
 }
 
 pub(super) fn lights(livery: &Livery, detail: Detail) -> Geometry {
@@ -266,6 +260,7 @@ fn neon(geometry: &mut Geometry, frame: &Frame, points: &[Vec3], width: f32, col
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::car_model::tests::all_wheels;
 
     /// As big as what the simulation collides, clear of the road, rich at every level and still
     /// affordable for a full grid.
@@ -278,7 +273,7 @@ mod tests {
         };
         for detail in [Detail::VERY_LOW, Detail::STANDARD, Detail::ULTRA] {
             let hull = hull_geometry(&livery, detail);
-            let wheels = wheels_geometry(&livery, detail);
+            let wheels = all_wheels(&livery, detail);
             let (min, max) = hull.positions().chain(wheels.positions()).fold(
                 (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
                 |(min, max), point| (min.min(point), max.max(point)),

@@ -25,6 +25,7 @@ use crate::quality::{Detail, Quality};
 use crate::screen::Screen;
 use crate::track::CurrentTrack;
 use crate::weight::{CarBody, CarWheels, RIDE_HEIGHT, Sway};
+use crate::wheels::Wheel;
 use crate::world;
 
 /// How far in the past the race is displayed, in seconds: three ticks.
@@ -156,8 +157,8 @@ pub struct CarAssets {
 struct LiveryAssets {
     hull: Handle<Mesh>,
     lights: Handle<Mesh>,
-    wheels: Handle<Mesh>,
-    wheel_lights: Handle<Mesh>,
+    /// The four wheels and their lights, in the order of `car_model::wheel_places`.
+    wheels: [(Handle<Mesh>, Handle<Mesh>); 4],
     under_glow: Handle<Mesh>,
 }
 
@@ -180,10 +181,14 @@ impl CarAssets {
             .or_insert_with(|| LiveryAssets {
                 hull: meshes.add(car_model::hull_geometry(&livery, detail).into_finished_mesh()),
                 lights: meshes.add(car_model::lights_geometry(&livery, detail).into_mesh()),
-                wheels: meshes
-                    .add(car_model::wheels_geometry(&livery, detail).into_finished_mesh()),
-                wheel_lights: meshes
-                    .add(car_model::wheel_lights_geometry(&livery, detail).into_mesh()),
+                wheels: car_model::wheel_places(livery.model).map(|place| {
+                    let wheel = car_model::wheel_geometry(&livery, &place, detail);
+                    let light = car_model::wheel_light_geometry(&livery, &place, detail);
+                    (
+                        meshes.add(wheel.into_finished_mesh()),
+                        meshes.add(light.into_mesh()),
+                    )
+                }),
                 under_glow: meshes.add(car_model::under_glow_geometry(&livery).into_mesh()),
             })
             .clone()
@@ -270,15 +275,21 @@ pub fn spawn_car(
     let wheels = commands
         .spawn((CarWheels, Transform::default(), Visibility::default()))
         .with_children(|parts| {
-            parts.spawn((
-                Mesh3d(livery.wheels.clone()),
-                MeshMaterial3d(assets.hull_material.clone()),
-            ));
-            parts.spawn((
-                Mesh3d(livery.wheel_lights.clone()),
-                MeshMaterial3d(assets.lights_material.clone()),
-                NotShadowCaster,
-            ));
+            for (place, (wheel, light)) in car_model::wheel_places(model).iter().zip(&livery.wheels)
+            {
+                parts
+                    .spawn((
+                        Wheel::new(car, place),
+                        Transform::from_translation(place.hub),
+                        Mesh3d(wheel.clone()),
+                        MeshMaterial3d(assets.hull_material.clone()),
+                    ))
+                    .with_child((
+                        Mesh3d(light.clone()),
+                        MeshMaterial3d(assets.lights_material.clone()),
+                        NotShadowCaster,
+                    ));
+            }
         })
         .id();
     if racing {

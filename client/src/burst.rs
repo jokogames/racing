@@ -69,6 +69,16 @@ const HOP_ECHO: Kind = Kind {
     drop: 0.0,
     bright: 1.3,
 };
+/// The ring a car throws out as it comes down from high on its four wheels, wider and brighter the
+/// faster it fell (since v0.85.1): this at `LANDING_FALL` m/s or more, none under a third of it.
+const LANDING: Kind = Kind {
+    from: 1.2,
+    to: 7.0,
+    life: 0.4,
+    drop: 0.0,
+    bright: 1.8,
+};
+const LANDING_FALL: f32 = 30.0;
 /// What the thruster sheds while it burns.
 const PULSE: Kind = Kind {
     from: 0.7,
@@ -130,6 +140,8 @@ struct Ring {
 #[derive(Default)]
 struct Seen {
     airborne: bool,
+    /// How fast it was falling, in m/s.
+    falling: f32,
     thrusting: bool,
     on_wheel: bool,
     last_pulse: f32,
@@ -219,6 +231,19 @@ fn shed_rings(
             shed.push((PULSE, 0.0));
             was.last_pulse = now;
         }
+        if !car.is_airborne() && was.airborne && car.wheel <= 0.0 {
+            let hard = (was.falling / LANDING_FALL).min(1.0);
+            if hard > 1.0 / 3.0 {
+                shed.push((
+                    Kind {
+                        to: LANDING.to * hard,
+                        bright: LANDING.bright * hard,
+                        ..LANDING
+                    },
+                    0.0,
+                ));
+            }
+        }
         // Down on one wheel: a small ring says the landing kept its speed (since v1.0.0-rc.64).
         if car.wheel > 0.0 && !was.on_wheel {
             shed.push((HOP_ECHO, 0.0));
@@ -232,6 +257,7 @@ fn shed_rings(
         }
         was.on_wheel = car.wheel > 0.0;
         was.airborne = airborne;
+        was.falling = (-car.climb).max(0.0);
         was.thrusting = car.thrusting;
         if shed.is_empty() && !contact {
             continue;

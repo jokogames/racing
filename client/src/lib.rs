@@ -14,6 +14,7 @@ mod drift_sparks;
 mod editor;
 mod geometry;
 mod glow;
+mod hit_sparks;
 mod hop_ahead;
 mod i18n;
 mod latency;
@@ -49,6 +50,8 @@ mod warm_up;
 #[cfg(target_arch = "wasm32")]
 mod web_shadows;
 mod weight;
+mod wheels;
+mod wind;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod window_icon;
 mod world;
@@ -178,6 +181,11 @@ pub fn main() {
     app.add_plugins(ambience::AmbiencePlugin);
     app.add_plugins(turbo_fx::TurboFxPlugin);
     app.add_plugins(drift_sparks::DriftSparksPlugin);
+    app.add_plugins((
+        wheels::WheelsPlugin,
+        wind::WindPlugin,
+        hit_sparks::HitSparksPlugin,
+    ));
     app.add_plugins(warm_up::WarmUpPlugin);
     app.add_plugins(skid_marks::SkidMarksPlugin);
     app.add_plugins(editor::EditorPlugin);

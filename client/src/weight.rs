@@ -71,7 +71,8 @@ const HEAVE: Spring = Spring {
     frequency: 3.2,
     damping: 0.9,
     gain: 0.003,
-    limit: 0.08,
+    // 0.08 until v0.85.1: a landing now visibly presses the body down, as far as its ride height.
+    limit: 0.13,
 };
 /// How high the body rides over its wheels, in meters, beyond where it was drawn: the car stands
 /// on its suspension (since v1.0.0-rc.44, the user's word "tu peux lever légèrement les voitures

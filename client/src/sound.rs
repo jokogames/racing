@@ -33,7 +33,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use racing_protocol::{CarId, LobbyPhase, PlayerStatus};
 use racing_sim::TICK_RATE;
-use racing_sim::car::Car;
+use racing_sim::car::{Car, drift_tier};
 use racing_sim::race;
 
 use self::bang::Recorded;
@@ -57,6 +57,12 @@ const HIT_FROM: f32 = 1.5;
 const HIT_LOUDEST: f32 = 14.0;
 /// A landing keeping less than this share of the speed it came down at was a bad one, and slams.
 const LANDING_COST: f32 = 0.9;
+/// A landing slower than this, in m/s, makes no sound: the car went over a bump.
+const LANDING_HEARD: f32 = 4.0;
+/// The body's angle across its travel at which a drift is at its loudest, in radians, and the speed
+/// from which it is, in m/s.
+const DRIFT_LOUDEST: f32 = 0.8;
+const DRIFT_FULL_SPEED: f32 = 60.0;
 /// Scraping along a wall is a hit on every frame: one thud at most this often, in seconds.
 const HIT_EVERY: f64 = 0.15;
 
@@ -105,8 +111,9 @@ pub struct Sounds {
     /// The player crossed the line onto another lap, and onto the end of the race.
     lap: Handle<Tone>,
     finish: Handle<Tone>,
-    /// The car broke into a drift.
+    /// The car broke into a drift, and its drift reached each of its tiers.
     drift: Handle<Tone>,
+    tiers: [Handle<Tone>; 3],
     /// A boost fired: a drift's or a start's.
     boost: Handle<Tone>,
     /// The turbo fired, and a charge of it filled.
@@ -193,18 +200,32 @@ fn add_sounds(
         decay: 2.2,
         ..default()
     });
-    // Breaking into a drift: a breath of noise falling away, the car letting go of the road.
+    // Breaking into a drift: a chirp of rubber, two voices a little off a third falling into the
+    // squeal that carries on from it (`sound/drone.rs`), over the thump of the car thrown sideways.
+    // Since v0.85.1, the user's word "Fais un nouveau son pour le drift"; a breath of noise before.
     let drift = tones.add(Tone {
-        seconds: 0.22,
-        attack: 0.008,
-        decay: 13.0,
+        partials: vec![(92.0, 0.9), (1010.0, 0.28), (1290.0, 0.18), (2030.0, 0.08)],
+        seconds: 0.26,
+        attack: 0.004,
+        decay: 12.0,
+        slide: 0.62,
         noise: Some(Noise {
-            level: 0.9,
-            from: 2600.0,
-            to: 1100.0,
-            width: 0.5,
+            level: 1.0,
+            from: 1900.0,
+            to: 700.0,
+            width: 0.3,
         }),
-        ..default()
+    });
+    // A tier reached: a short, bright double note, a step higher at each.
+    let tiers = [587.33, 739.99, 987.77].map(|note: f32| {
+        tones.add(Tone {
+            partials: vec![(note, 1.0), (note * 1.5, 0.5), (note * 3.0, 0.12)],
+            seconds: 0.26,
+            attack: 0.004,
+            decay: 13.0,
+            slide: 1.06,
+            ..default()
+        })
     });
     // A boost: air rushing up through the spectrum over a note that climbs an octave.
     let boost = tones.add(Tone {
@@ -364,6 +385,7 @@ fn add_sounds(
         lap,
         finish,
         drift,
+        tiers,
         boost,
         turbo,
         charged,
@@ -523,6 +545,8 @@ struct CarHeard {
     id: Option<racing_protocol::CarId>,
     car: Car,
     hit: f64,
+    /// The tier its drift had reached.
+    tier: u8,
 }
 
 /// The car's own sounds, and what the drone is asked for: the player's car as it is predicted,
@@ -557,7 +581,13 @@ fn play_car(
         } else {
             0.0
         },
-        drift: f32::from(u8::from(car.is_drifting() && !car.is_airborne())),
+        // The further the body is thrown across, the harder the tyres cry.
+        drift: if car.is_drifting() && !car.is_airborne() {
+            let across = (car.body.abs() / DRIFT_LOUDEST).min(1.0);
+            (0.35 + 0.65 * across) * (car.velocity.length() / DRIFT_FULL_SPEED).min(1.0)
+        } else {
+            0.0
+        },
         thrust: f32::from(u8::from(car.thrusting)),
         charge,
         flight: f32::from(u8::from(car.is_airborne())),
@@ -567,8 +597,18 @@ fn play_car(
     if heard.id == Some(id) {
         let before = &heard.car;
         if car.is_drifting() && !before.is_drifting() {
-            sounds.play(&mut commands, &sounds.drift, 0.6);
+            sounds.play(&mut commands, &sounds.drift, 0.75);
         }
+        let tier = if car.is_drifting() {
+            drift_tier(charge)
+        } else {
+            0
+        };
+        if tier > heard.tier {
+            let sound = &sounds.tiers[usize::from(tier.min(3)) - 1];
+            sounds.play(&mut commands, sound, 0.4 + 0.08 * f32::from(tier));
+        }
+        heard.tier = tier;
         if car.turbo_boost > before.turbo_boost + BOOST_FIRED {
             sounds.play(&mut commands, &sounds.turbo, 1.0);
         } else if car.boost > before.boost + BOOST_FIRED {
@@ -595,12 +635,11 @@ fn play_car(
                 sounds.play(&mut commands, &sounds.touch, 0.9);
             } else if kept < LANDING_COST {
                 sounds.play(&mut commands, &sounds.crash, 0.95);
-            } else if before.altitude > 0.3 {
-                sounds.play(
-                    &mut commands,
-                    &sounds.land,
-                    0.5 + 0.08 * before.altitude.min(5.0),
-                );
+            } else if before.climb < -LANDING_HEARD {
+                // As loud as the fall was fast (since v0.85.1; by the height on the last frame
+                // before, which said little).
+                let volume = 0.4 + 0.02 * (-before.climb).min(30.0);
+                sounds.play(&mut commands, &sounds.land, volume);
             }
         }
         if car.turbo.floor() > before.turbo.floor() && car.turbo_boost <= before.turbo_boost {

@@ -507,7 +507,7 @@ fn wing(g: &mut Geometry, frame: &Frame, wing: &Wing, livery: &Livery, body: &[S
 }
 
 /// Everything of a car's body that takes the light: body, cabin, wings and fins. The wheels are
-/// apart ([`wheels_geometry`]): the body rides on its suspension above them (see weight.rs).
+/// apart ([`wheel_geometry`]): the body rides on its suspension above them (see weight.rs).
 ///
 /// Made again in v1.0.0-rc.76: one smooth skin with its fenders in it (see `coach.rs`), where the
 /// body was a faceted loft with everything else set on it as boxes.
@@ -696,18 +696,57 @@ fn splitter(g: &mut Geometry, coach: &Coach, design: &Design) {
 
 /// The four hover-wheels, apart from the body: they stay on the road while the body rides its
 /// suspension above them (since v1.0.0-rc.44, see weight.rs).
-pub fn wheels_geometry(livery: &Livery, detail: Detail) -> Geometry {
-    if livery.model == CarModel::Mule {
-        return mule::wheels(detail);
-    }
+///
+/// Each is a mesh of its own since v0.85.1 (the user's word "Les roues ne tournent pas"), written
+/// about its hub, so it can turn there and steer (see `wheels.rs`): this is the one at `place`.
+pub fn wheel_geometry(livery: &Livery, place: &WheelPlace, detail: Detail) -> Geometry {
     let mut geometry = Geometry::default();
-    for axle in &livery.model.design().axles {
-        for side in [-1.0f32, 1.0] {
-            wheel(&mut geometry, axle, side, detail);
-        }
+    if livery.model == CarModel::Mule {
+        mule::wheel(&mut geometry, &place.axle, place.side, detail);
+    } else {
+        wheel(&mut geometry, &place.axle, place.side, detail);
     }
+    geometry.moved(-place.hub);
     geometry
 }
+
+/// Where one wheel of a car stands.
+#[derive(Debug, Clone, Copy)]
+pub struct WheelPlace {
+    /// The middle of the wheel, which it turns about, in the car.
+    pub hub: Vec3,
+    pub radius: f32,
+    /// On the front axle: it steers.
+    pub front: bool,
+    axle: Axle,
+    /// -1 on the left, 1 on the right.
+    side: f32,
+}
+
+/// A car's four wheels, always in the same order.
+pub fn wheel_places(model: CarModel) -> [WheelPlace; 4] {
+    let axles = &model.design().axles;
+    let ahead = axles[0].x.max(axles[1].x);
+    [(0, -1.0f32), (0, 1.0), (1, -1.0), (1, 1.0)].map(|(index, side)| {
+        let axle = axles[index];
+        WheelPlace {
+            hub: Vec3::new(
+                axle.x,
+                WHEEL_CLEARANCE + axle.radius,
+                side * (axle.out - axle.width / 2.0),
+            ),
+            radius: axle.radius,
+            front: axle.x == ahead,
+            axle,
+            side,
+        }
+    })
+}
+
+/// The bars across a tire's tread, lighter than it: what shows it turning from behind, where the
+/// chase camera is. Few enough that a turning wheel never seems to turn backward (`wheels.rs`).
+const TREADS: usize = 6;
+const TREAD: Color = Color::srgb(0.2, 0.21, 0.24);
 
 /// One wheel: a tire with rounded shoulders, a deep rim, five pairs of spokes and a hub.
 fn wheel(g: &mut Geometry, axle: &Axle, side: f32, detail: Detail) {
@@ -739,6 +778,20 @@ fn wheel(g: &mut Geometry, axle: &Axle, side: f32, detail: Detail) {
         place,
         |_| TIRE,
     );
+    let hub = place(0.5, 0.0, 0.0);
+    for tread in 0..TREADS {
+        let angle = tread as f32 / TREADS as f32 * TAU;
+        g.quad_facing_away(
+            [
+                place(0.2, 1.012, angle - 0.1),
+                place(0.8, 1.012, angle - 0.1),
+                place(0.8, 1.012, angle + 0.1),
+                place(0.2, 1.012, angle + 0.1),
+            ],
+            hub,
+            TREAD,
+        );
+    }
     g.finish(METAL.0, METAL.1);
     turned(
         g,
@@ -778,28 +831,31 @@ fn wheel(g: &mut Geometry, axle: &Axle, side: f32, detail: Detail) {
     );
 }
 
-/// The ring of neon round each wheel's rim, on its outer face, drawn unlit and brighter than
-/// white; it goes with the wheels, not with the body.
-pub fn wheel_lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
+/// The ring of neon round a wheel's rim, on its outer face, drawn unlit and brighter than white,
+/// written about the hub as [`wheel_geometry`]. Cut in three arcs since v0.85.1: whole, nothing of
+/// it showed the wheel turning.
+pub fn wheel_light_geometry(livery: &Livery, place: &WheelPlace, detail: Detail) -> Geometry {
     let sides = (detail.wheel_sides * 2).max(14);
     let accent = Color::LinearRgba(livery.accent);
+    let axle = &place.axle;
     let mut geometry = Geometry::default();
-    for side in [-1.0f32, 1.0] {
-        for axle in &livery.model.design().axles {
-            let z = side * (axle.out + 0.006);
-            let outer = wheel_ring(axle, z, axle.radius * 0.84, sides);
-            let inner = wheel_ring(axle, z, axle.radius * 0.76, sides);
-            let center = Vec3::new(axle.x, WHEEL_CLEARANCE + axle.radius, 0.0);
-            for index in 0..sides {
-                let next = (index + 1) % sides;
-                geometry.quad_facing_away(
-                    [outer[index], outer[next], inner[next], inner[index]],
-                    center,
-                    accent,
-                );
-            }
+    let z = place.side * (axle.out + 0.006);
+    let outer = wheel_ring(axle, z, axle.radius * 0.84, sides);
+    let inner = wheel_ring(axle, z, axle.radius * 0.76, sides);
+    let center = Vec3::new(axle.x, WHEEL_CLEARANCE + axle.radius, 0.0);
+    for index in 0..sides {
+        // The last fifth of each third is left dark.
+        if (index as f32 + 0.5) / sides as f32 * 3.0 % 1.0 > 0.8 {
+            continue;
         }
+        let next = (index + 1) % sides;
+        geometry.quad_facing_away(
+            [outer[index], outer[next], inner[next], inner[index]],
+            center,
+            accent,
+        );
     }
+    geometry.moved(-place.hub);
     geometry
 }
 
@@ -823,7 +879,7 @@ fn nozzle_light(g: &mut Geometry, nozzle: &Nozzle) {
 
 /// The parts of the body that shine by themselves: the thrusters' insides, the neon line along
 /// each flank and the light bar, drawn unlit and brighter than white. The wheels' rings are apart
-/// ([`wheel_lights_geometry`]).
+/// ([`wheel_light_geometry`]).
 pub fn lights_geometry(livery: &Livery, detail: Detail) -> Geometry {
     match livery.model {
         CarModel::Mule => return mule::lights(livery, detail),
@@ -1043,6 +1099,37 @@ mod tests {
         }
     }
 
+    /// The four wheels where they stand on the car, their lights with them.
+    pub(super) fn all_wheels(livery: &Livery, detail: Detail) -> Geometry {
+        let mut all = Geometry::default();
+        for place in &wheel_places(livery.model) {
+            for mut part in [
+                wheel_geometry(livery, place, detail),
+                wheel_light_geometry(livery, place, detail),
+            ] {
+                part.moved(place.hub);
+                all.append(part);
+            }
+        }
+        all
+    }
+
+    /// Every wheel is written about its hub, or it would swing round it as it turns.
+    #[test]
+    fn a_wheel_turns_about_its_middle() {
+        for model in CarModel::ALL {
+            let places = wheel_places(model);
+            assert_eq!(places.iter().filter(|place| place.front).count(), 2);
+            for place in &places {
+                let wheel = wheel_geometry(&livery(model), place, Detail::STANDARD);
+                let (min, max) = bounds(&wheel);
+                let middle = (min + max) / 2.0;
+                assert!(middle.length() < 0.03, "{model:?} {middle}");
+                assert!(max.y < place.radius * 1.03, "{model:?} {max}");
+            }
+        }
+    }
+
     /// Every car is about as big as what the simulation collides, it hovers clear of the road, and
     /// its nose points forward.
     #[test]
@@ -1050,8 +1137,7 @@ mod tests {
         for model in CarModel::ALL {
             let hull = hull_geometry(&livery(model), Detail::STANDARD);
             let (hull_min, hull_max) = bounds(&hull);
-            let (wheels_min, wheels_max) =
-                bounds(&wheels_geometry(&livery(model), Detail::STANDARD));
+            let (wheels_min, wheels_max) = bounds(&all_wheels(&livery(model), Detail::STANDARD));
             let (min, max) = (hull_min.min(wheels_min), hull_max.max(wheels_max));
             assert!(max.x > 2.1 && max.x < 2.75, "{model:?} {max}");
             assert!(min.x > -2.36, "{model:?} {min}");
@@ -1105,8 +1191,7 @@ mod tests {
             let livery = livery(model);
             let triangles = hull_geometry(&livery, Detail::STANDARD).triangles()
                 + lights_geometry(&livery, Detail::STANDARD).triangles()
-                + wheels_geometry(&livery, Detail::STANDARD).triangles()
-                + wheel_lights_geometry(&livery, Detail::STANDARD).triangles()
+                + all_wheels(&livery, Detail::STANDARD).triangles()
                 + under_glow_geometry(&livery).triangles()
                 + shadow_geometry().triangles()
                 + flame_geometry().triangles() * nozzles(model).len();
@@ -1125,8 +1210,7 @@ mod tests {
             let count = |detail: Detail| {
                 hull_geometry(&livery, detail).triangles()
                     + lights_geometry(&livery, detail).triangles()
-                    + wheels_geometry(&livery, detail).triangles()
-                    + wheel_lights_geometry(&livery, detail).triangles()
+                    + all_wheels(&livery, detail).triangles()
             };
             let (coarse, standard, fine) = (
                 count(Detail::VERY_LOW),
@@ -1194,7 +1278,11 @@ mod tests {
                     "{model:?} {neon}"
                 );
                 assert!(
-                    brightest(wheel_lights_geometry(&livery, Detail::STANDARD)) > 2.0,
+                    brightest(wheel_light_geometry(
+                        &livery,
+                        &wheel_places(model)[0],
+                        Detail::STANDARD
+                    )) > 2.0,
                     "{model:?} {neon}"
                 );
             }

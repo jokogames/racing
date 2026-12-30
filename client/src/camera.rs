@@ -47,9 +47,10 @@ const BANK_SHARE: f32 = 0.7;
 /// v1.0.0-rc14, back to 5 since v1.0.0-rc.24 with a heavier car: the camera swinging round more
 /// slowly makes the car's turn felt rather than the world's.
 const HEADING_FOLLOW: f32 = 5.0;
-/// The field of view widens with speed, up to `FOV_FAST` at `FOV_FULL_SPEED` m/s.
+/// The field of view widens with speed, up to `FOV_FAST` at `FOV_FULL_SPEED` m/s (87 degrees since
+/// v0.85.1, 82 before, the user's word "il faut travailler le feedback au global").
 const FOV_SLOW: f32 = 70.0 * PI / 180.0;
-const FOV_FAST: f32 = 82.0 * PI / 180.0;
+const FOV_FAST: f32 = 87.0 * PI / 180.0;
 const FOV_FULL_SPEED: f32 = 150.0;
 /// A boost or the turbo punches the field of view open by up to this much more, the rush of it
 /// (since v1.0.0-rc.50, the user's word "des effets de caméra également, accélération, etc...
@@ -82,7 +83,7 @@ const RUMBLE_RUSH: f32 = 0.0;
 /// turned at, up to `ROLL_MOST`, and `ROLL_DRIFT` more in a drift, all eased in at `ROLL_FOLLOW`.
 const ROLL_PER_LATERAL: f32 = 0.05 * PI / 180.0;
 const ROLL_MOST: f32 = 1.2 * PI / 180.0;
-const ROLL_DRIFT: f32 = 0.4 * PI / 180.0;
+const ROLL_DRIFT: f32 = 0.9 * PI / 180.0;
 const ROLL_FOLLOW: f32 = 2.0;
 /// Below this forward speed, in m/s, the camera follows the heading rather than the direction of
 /// travel.
@@ -94,8 +95,9 @@ const LAG: Spring = Spring {
     // Firmer since v1.0.0-rc.64, with the car's own springs (weight.rs).
     frequency: 1.4,
     damping: 1.0,
-    gain: 0.012,
-    limit: 0.8,
+    // Half as far again since v0.85.1: a boost is seen pulling the car away.
+    gain: 0.018,
+    limit: 1.2,
 };
 /// It trails the car's rises and falls as a mount on a spring would, in meters: it dips as the
 /// road sags under the car and rises over a crest. The gain is the one such a mount has, one over
@@ -105,14 +107,17 @@ const DIP: Spring = Spring {
     frequency: 2.0,
     damping: 1.0,
     gain: 0.003,
-    limit: 0.1,
+    // 0.1 until v0.85.1, which left a landing no room to show: a hop now dips it about 15 cm,
+    // once, without a bounce.
+    limit: 0.2,
 };
 /// It shakes when the car hits something: this far, in meters, for every m/s the hit took, up to
 /// `SHAKE_MOST`, dying away in about `SHAKE_FADE` seconds.
 /// Half of it since v1.0.0-rc.63, at the user's word "Ca tremble trop" (see `weight.rs`,
 /// `IMPACT_BRAKING`, for the shaking that was no hit at all).
-const SHAKE_PER_IMPACT: f32 = 0.006;
-const SHAKE_MOST: f32 = 0.06;
+/// A third harder since v0.85.1, for real hits only.
+const SHAKE_PER_IMPACT: f32 = 0.008;
+const SHAKE_MOST: f32 = 0.08;
 const SHAKE_FADE: f32 = 0.2;
 /// No camera goes lower than this over the road beneath it, in meters: a shot worked out from the
 /// car alone would otherwise end up under a road that climbs toward it, or rises into a bank.
@@ -241,10 +246,8 @@ struct ChaseCamera {
     /// How far into the rush of a boost the camera is, 0 to 1, and how far it leans, in radians.
     rush: f32,
     roll: f32,
-    /// How far the right stick has turned the camera round the car and up over it, in radians, and
-    /// how long ago the stick was let go of, in seconds.
+    /// How far the right stick has turned the camera round the car and up over it, in radians.
     orbit: Vec2,
-    orbit_idle: f32,
     /// The shot playing since the player finished: its place in [`SHOTS`], and when it started.
     shot: Option<(usize, f64)>,
     /// Where a shot that stands still was put when it started.
@@ -434,8 +437,7 @@ fn follow_car(
     if finished {
         chase.orbit = Vec2::ZERO;
     } else {
-        (chase.orbit, chase.orbit_idle) =
-            turned_round(chase.orbit, chase.orbit_idle, held.orbit, time.delta_secs());
+        chase.orbit = turned_round(chase.orbit, held.orbit, time.delta_secs());
         if chase.orbit != Vec2::ZERO {
             let center = car_position + Vec3::Y * LOOK_HEIGHT;
             let (eye, look) = round_the_car(
@@ -540,36 +542,40 @@ fn chase_car(
     fov(speed_share, chase.rush)
 }
 
-/// How fast the right stick turns the camera round the car and up over it, in radians per second;
-/// how far up and down it goes from where the chase camera hangs, in radians; how long after the
-/// stick is let go of it starts back behind the car, in seconds, and how fast, per second. Far
-/// livelier since v1.0.0-rc.74 (the user's word "ca doit être beaucoup plus vif"): round the car
-/// in 0.8 s rather than 1.7, back behind it from 0.12 s after rather than 0.35, and at 14 rather
-/// than 5 a second.
-const ORBIT_RATE: Vec2 = Vec2::new(8.0, 3.6);
-const ORBIT_UP: f32 = 0.95;
-const ORBIT_DOWN: f32 = -0.22;
-const ORBIT_REST: f32 = 0.12;
-const ORBIT_BACK: f32 = 14.0;
+/// The right stick points where to look (since v0.85.1, the user's word "La vue orbitale doit etre
+/// plus vive et directe"): to the right it looks right, back it looks behind, at once, and let go of
+/// the camera is back behind the car. Until then the stick turned the camera at a speed, 8 radians
+/// a second at most: a quarter of a second to look aside, more to look back, and the player had to
+/// stop it on the way.
+/// How quickly the camera gets where the stick points, and back, per second: nine tenths of the way
+/// in a tenth of a second.
+const ORBIT_FOLLOW: f32 = 24.0;
+/// The stick's push from which it looks all the way where it points; less looks less far aside.
+const ORBIT_FULL: f32 = 0.5;
+/// How far up over the car the camera goes with the stick pushed ahead, in radians.
+const ORBIT_UP: f32 = 0.6;
 
-/// The orbit and the time since the stick was let go of, `seconds` later, the right stick at
-/// `stick` (since v1.0.0-rc.64, the user's word "On doit maintenant pouvoir faire tourner la
-/// caméra en orbital avec le stick droit"). It stays where the stick left it for a moment, then
-/// comes back behind the car the short way round, the driver having a road to see.
-fn turned_round(orbit: Vec2, idle: f32, stick: Vec2, seconds: f32) -> (Vec2, f32) {
-    if stick != Vec2::ZERO {
-        let round = shortest_angle(0.0, orbit.x + stick.x * ORBIT_RATE.x * seconds);
-        // Pushed up, it looks up: the camera goes down.
-        let up = (orbit.y - stick.y * ORBIT_RATE.y * seconds).clamp(ORBIT_DOWN, ORBIT_UP);
-        return (Vec2::new(round, up), 0.0);
+/// Where the stick at `stick` puts the camera round the car and up over it, in radians.
+fn orbit_toward(stick: Vec2) -> Vec2 {
+    if stick == Vec2::ZERO {
+        return Vec2::ZERO;
     }
-    let idle = idle + seconds;
-    if idle < ORBIT_REST || orbit == Vec2::ZERO {
-        return (orbit, idle);
+    let push = stick.length().min(1.0);
+    let round = stick.x.atan2(stick.y) * (push / ORBIT_FULL).min(1.0);
+    Vec2::new(round, stick.y.max(0.0) * ORBIT_UP)
+}
+
+/// The orbit `seconds` later, the right stick at `stick`: the short way round to where it points
+/// (since v1.0.0-rc.64, the user's word "On doit maintenant pouvoir faire tourner la caméra en
+/// orbital avec le stick droit").
+fn turned_round(orbit: Vec2, stick: Vec2, seconds: f32) -> Vec2 {
+    let target = orbit_toward(stick);
+    let left = Vec2::new(shortest_angle(target.x, orbit.x), orbit.y - target.y)
+        * (-ORBIT_FOLLOW * seconds).exp();
+    if left.length() < 2e-3 {
+        return target;
     }
-    let left = orbit * (-ORBIT_BACK * seconds).exp();
-    let back = left.length() < 2e-3;
-    (if back { Vec2::ZERO } else { left }, idle)
+    Vec2::new(shortest_angle(0.0, target.x + left.x), target.y + left.y)
 }
 
 /// Where a camera standing at `eye` from the car and looking along `forward` goes once turned
@@ -869,31 +875,37 @@ fn travel_heading(car: &Car) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    /// The right stick turns the camera round the car at the same distance, looking at it; let go
-    /// of, it stays a moment, then comes back exactly where it was.
+    /// The right stick turns the camera round the car at the same distance, looking at it, to where
+    /// it points and no further, at once; let go of, it comes back exactly where it was.
     #[test]
     fn the_right_stick_turns_the_camera_round_the_car() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+
         use bevy::prelude::{Vec2, Vec3};
         let eye = Vec3::new(-8.5, 3.0, 0.0);
         let forward = (Vec3::X * super::LOOK_AHEAD - eye).normalize();
-        let (mut orbit, mut idle) = (Vec2::ZERO, 0.0);
-        for _ in 0..12 {
-            (orbit, idle) = super::turned_round(orbit, idle, Vec2::X, 1.0 / 60.0);
-        }
-        assert!(orbit.x > 1.5, "{orbit}");
-        let (turned, look) = super::round_the_car(eye, forward, orbit);
+        let held = |mut orbit: Vec2, stick: Vec2, frames: usize| {
+            for _ in 0..frames {
+                orbit = super::turned_round(orbit, stick, 1.0 / 60.0);
+            }
+            orbit
+        };
+        let right = held(Vec2::ZERO, Vec2::X, 6);
+        assert!(right.x > FRAC_PI_2 * 0.85, "{right}");
+        let right = held(right, Vec2::X, 60);
+        assert_eq!(right, Vec2::new(FRAC_PI_2, 0.0));
+        let (turned, look) = super::round_the_car(eye, forward, right);
         assert!((turned.length() - eye.length()).abs() < 1e-3);
         // Looking right, the camera stands to the left of a car heading along `+x`.
         assert!(turned.z < -7.0 && look.length() < 1e-3, "{turned} {look}");
-        let left = orbit;
-        for _ in 0..6 {
-            (orbit, idle) = super::turned_round(orbit, idle, Vec2::ZERO, 1.0 / 60.0);
+        // Pulled back, it looks behind, from either side the short way.
+        for side in [-1e-3, 1e-3] {
+            let behind = held(Vec2::ZERO, Vec2::new(side, -1.0), 60);
+            assert!((behind.x.abs() - PI).abs() < 0.01, "{behind}");
+            let across = super::turned_round(behind, Vec2::new(-side, -1.0), 1.0 / 60.0);
+            assert!((across.x.abs() - PI).abs() < 0.01, "{across}");
         }
-        assert_eq!(orbit, left, "it left at once");
-        for _ in 0..180 {
-            (orbit, idle) = super::turned_round(orbit, idle, Vec2::ZERO, 1.0 / 60.0);
-        }
-        assert_eq!(orbit, Vec2::ZERO);
+        assert_eq!(held(right, Vec2::ZERO, 30), Vec2::ZERO);
     }
 
     /// The rush opens the field of view, comes in at once and dies away over about a second.

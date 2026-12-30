@@ -71,6 +71,24 @@ pub struct Geometry {
 }
 
 impl Geometry {
+    /// Moves everything built so far by `offset`.
+    pub fn moved(&mut self, offset: Vec3) {
+        for position in &mut self.positions {
+            *position = (Vec3::from_array(*position) + offset).to_array();
+        }
+    }
+
+    /// Adds everything `other` holds, but for how it takes light.
+    #[cfg(test)]
+    pub fn append(&mut self, other: Geometry) {
+        let first = self.positions.len() as u32;
+        self.positions.extend(other.positions);
+        self.normals.extend(other.normals);
+        self.colors.extend(other.colors);
+        self.indices
+            .extend(other.indices.into_iter().map(|index| index + first));
+    }
+
     /// From now on what is built stands `gap` meters from the road.
     pub fn stand_away(&mut self, gap: f32) {
         self.away = gap.max(0.0);

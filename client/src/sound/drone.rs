@@ -1,5 +1,5 @@
 //! The sound that never stops while a car is on screen: its thrusters, the air it pushes through
-//! and the hiss of a drift. One stream, played from the start of the game to its end, whose voices
+//! and the squeal of a drift. One stream, played from the start of the game to its end, whose voices
 //! follow a handful of numbers the game sets every frame; with nothing to hear it plays silence.
 //!
 //! It is not the engine of v0.1.6, which fired like a piston engine and was taken out, nor the
@@ -37,9 +37,9 @@ pub struct Drive {
     pub speed: f32,
     /// How hard a boost pushes: 0 none, 0.6 a drift's or a start's, 1 the turbo.
     pub boost: f32,
-    /// 1 while the car drifts.
+    /// How hard the car slides in a drift, from 0, gripping, to 1.
     pub drift: f32,
-    /// How far the drift has charged, from 0 to 1: the hiss rises with it.
+    /// How far the drift has charged, from 0 to 1: the squeal rises with it.
     pub charge: f32,
     /// 1 while the thruster burns: a low roar of its own.
     pub thrust: f32,
@@ -103,7 +103,9 @@ impl Decodable for Drone {
             beat: 0.0,
             fifth: 0.0,
             whine: 0.0,
-            scrub: 0.0,
+            cry: 0.0,
+            second: 0.0,
+            shiver: 0.0,
             gust: 0.0,
             air: Hiss::new(0xa1e),
             grit: Hiss::new(0x9217),
@@ -113,6 +115,7 @@ impl Decodable for Drone {
             growl: 0.0,
             wind: Filter::default(),
             skid: Filter::default(),
+            scrape: Filter::default(),
             burn: Filter::default(),
             whistle: Filter::default(),
             tyre: Filter::default(),
@@ -128,13 +131,16 @@ pub struct DroneSamples {
     asked: Drive,
     now: Drive,
     sample: u32,
-    /// Where the voices of the hum, the whine and the drift's scrubbing are in their cycles,
-    /// from 0 to 1.
+    /// Where the voices of the hum, the whine and the drift's squeal are in their cycles, from 0
+    /// to 1.
     hum: f32,
     beat: f32,
     fifth: f32,
     whine: f32,
-    scrub: f32,
+    cry: f32,
+    second: f32,
+    /// How far the squeal's pitch has wandered, a slow noise.
+    shiver: f32,
     /// Where the wind is in its slow gusts, from 0 to 1.
     gust: f32,
     air: Hiss,
@@ -146,6 +152,7 @@ pub struct DroneSamples {
     growl: f32,
     wind: Filter,
     skid: Filter,
+    scrape: Filter,
     burn: Filter,
     whistle: Filter,
     tyre: Filter,
@@ -219,12 +226,27 @@ impl Iterator for DroneSamples {
         );
         let wind = rush * gust * (0.1 * speed * speed + 0.32 * boost);
 
-        // The drift: a narrow hiss that scrubs, and rises as the drift charges.
-        self.scrub = (self.scrub + 23.0 * step).fract();
-        let (_, hiss) = self
-            .skid
-            .run(self.grit.next(), 1500.0 + 1300.0 * charge, 0.25);
-        let skid = hiss * 0.16 * drift * (0.8 + 0.2 * (TAU * self.scrub).sin());
+        // The drift: tyres crying on the road (since v0.85.1, the user's word "Fais un nouveau son
+        // pour le drift"; a narrow hiss until then). Two voices a little off a third, rich as
+        // rubber sticking and slipping is, their pitch never still: it wanders with a slow noise,
+        // falls as the car slides further across and climbs as the drift charges. Around them
+        // the grit of the road, and under them the low scrape of the car pushed sideways.
+        let grit = self.grit.next();
+        self.shiver += (grit - self.shiver) * 0.0016;
+        let cry = (640.0 + 260.0 * charge - 110.0 * drift) * (1.0 + 3.0 * self.shiver);
+        self.cry = (self.cry + cry * step).fract();
+        self.second = (self.second + cry * 1.27 * step).fract();
+        let voice = |at: f32| {
+            (TAU * at).sin() + 0.45 * (TAU * 2.0 * at).sin() + 0.2 * (TAU * 3.0 * at).sin()
+        };
+        let (_, hiss) = self.skid.run(grit, 2.0 * cry, 0.3);
+        let (_, scrape) = self.scrape.run(grit, 190.0 + 60.0 * speed.min(2.0), 0.8);
+        // It catches and lets go, unevenly, rather than sounding one steady note.
+        let catching = (0.75 + 14.0 * self.shiver).clamp(0.35, 1.0);
+        let skid = drift
+            * (0.11 * catching * (voice(self.cry) + 0.6 * voice(self.second))
+                + 0.12 * hiss
+                + 0.55 * scrape);
 
         // The thruster under the car: a low, rough roar of its own while it burns.
         let (_, roar) = self.burn.run(self.blast.next(), 260.0, 1.1);
@@ -340,6 +362,26 @@ mod tests {
             .sum();
         println!("brightness {}", change / energy);
         assert!(change / energy < 0.004, "{}", change / energy);
+    }
+
+    /// The squeal of a drift is heard over the drone, more the harder the slide, and rises as the
+    /// drift charges.
+    #[test]
+    fn a_drift_squeals_louder_sideways_and_higher_charged() {
+        let sliding = |drift: f32, charge: f32| Drive {
+            on: 1.0,
+            speed: 1.0,
+            drift,
+            charge,
+            ..default()
+        };
+        let (_, gripping) = loudness(sliding(0.0, 0.0));
+        let (_, light) = loudness(sliding(0.4, 0.0));
+        let (peak, hard) = loudness(sliding(1.0, 0.0));
+        println!("gripping {gripping}, light {light}, hard {hard}, peak {peak}");
+        assert!(gripping < light && light < hard);
+        assert!(hard > 1.1 * gripping, "{hard} over {gripping}");
+        assert!(peak < 0.6, "{peak}");
     }
 
     /// What the game asks for is glided to, not jumped to: no click when a car appears.

@@ -299,6 +299,10 @@ pub fn drift_tier(share: f32) -> u8 {
 /// a drift to end. Holding the drift button keeps a drift alive however straight the car runs.
 const DRIFT_EXIT_ANGLE: f32 = 8.0;
 
+/// The furthest a lobby may open `drift_angle`, in degrees: a larger share stops there rather than
+/// being refused.
+const DRIFT_ANGLE_MOST: f32 = 85.0;
+
 /// Seconds the drift button must stay held for its tightening to take full effect. It comes in
 /// steadily from the press, so the tap that starts a drift barely tightens it.
 const DRIFT_BUTTON_TIGHTEN_TIME: f32 = 0.4;
@@ -747,6 +751,8 @@ impl CarTuning {
                 .ok_or_else(|| format!("{name} cannot be changed in a lobby"))?;
             *value *= factor;
         }
+        // Past it the body would come round to face the way it came.
+        tuning.drift_angle = tuning.drift_angle.min(DRIFT_ANGLE_MOST);
         tuning.validate()?;
         Ok(tuning)
     }
@@ -1186,7 +1192,11 @@ impl Car {
     }
 
     /// Tilts the car in the air with the Air Roll, and brings it back level on the road. In the
-    /// air, let go of, it keeps its tilt; its nose dips as it falls.
+    /// air, let go of, it keeps its tilt; its nose dips as it falls. An air dodge takes back what the
+    /// Air Roll gave: the car is level as its barrel roll ends, or as it reaches its plate, whether
+    /// the Air Roll is held through it or not, and a roll still held starts again from there (since
+    /// v0.85.1, the user's word "ca conserve la rotation si on maintient, hors ca doit etre reset
+    /// apres le air dodge").
     fn lean(&mut self, input: CarInput, tuning: &CarTuning, dt: f32) {
         if !self.is_airborne() {
             let rate = if self.wheel > 0.0 {
@@ -1202,6 +1212,14 @@ impl Car {
             if self.nose.abs() < 1e-3 {
                 self.nose = 0.0;
             }
+            return;
+        }
+        if self.dodged && (self.roll > 0.0 || self.plated) {
+            // Evenly over what is left of the dodge, to nothing on its last tick.
+            let left = if self.plated { self.dash } else { self.roll };
+            let kept = if left > dt { 1.0 - dt / left } else { 0.0 };
+            self.tilt *= kept;
+            self.nose *= kept;
             return;
         }
         if input.air_roll {
@@ -3421,6 +3439,59 @@ mod tests {
         let (_, turned) = flight(CarInput::new(true, 1.0));
         let (_, rolled) = flight(CarInput::new(true, 1.0).with_air_roll(true, 0.0));
         assert!(rolled > 1.5 * turned, "{rolled} {turned}");
+    }
+
+    /// An air dodge gives the car back level, whatever the Air Roll had turned it to before and
+    /// whether it is held through the dodge or let go of; held on, it rolls again from there.
+    #[test]
+    fn an_air_dodge_takes_back_what_the_air_roll_gave() {
+        let track = Track::build(&open_track()).unwrap();
+        let tuning = tuning();
+        for held in [false, true] {
+            let mut car = at_top_speed(&track);
+            for _ in 0..ticks(1.0) {
+                let up = ACCELERATE.with_jump(true).with_thrust(true);
+                car.step(up, &tuning, &track);
+            }
+            let rolling = CarInput::new(true, 1.0)
+                .with_thrust(true)
+                .with_air_roll(true, 0.5);
+            for _ in 0..ticks(0.2) {
+                car.step(rolling, &tuning, &track);
+            }
+            assert!(
+                car.tilt > 0.5 && car.nose > 0.1,
+                "{} {}",
+                car.tilt,
+                car.nose
+            );
+            let through = if held {
+                rolling
+            } else {
+                ACCELERATE.with_thrust(true)
+            };
+            car.step(through.with_dash(true), &tuning, &track);
+            assert!(car.dodged && car.roll > 0.0);
+            let (mut tilt, mut nose) = (car.tilt, car.nose);
+            while car.roll > 0.0 {
+                (tilt, nose) = (car.tilt, car.nose);
+                car.step(through, &tuning, &track);
+                assert!(car.is_airborne());
+            }
+            // The last tick of the roll left it level; this one is the first after it.
+            assert!(
+                tilt.abs() < 0.1 && nose.abs() < 0.05,
+                "{held}: {tilt} {nose}"
+            );
+            if held {
+                for _ in 0..ticks(0.1) {
+                    car.step(rolling, &tuning, &track);
+                }
+                assert!(car.tilt > 0.2, "held on, it rolls again: {}", car.tilt);
+            } else {
+                assert_eq!(car.tilt, 0.0);
+            }
+        }
     }
 
     /// The drift button held off the road keeps the car as it left it, whatever the stick does:
